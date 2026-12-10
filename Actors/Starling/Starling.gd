@@ -14,7 +14,7 @@ func _process(_delta):
 	elif flock_highlight > 0:
 		flock_highlight -= 0.01
 
-	var angle_highlight = (rad_to_deg(velocity.angle_to_point(to_local(Vector2.ZERO))) + 180) / 360
+	var angle_highlight = (rad_to_deg((velocity - to_local(Vector2.ZERO)).angle()) + 180) / 360
 	var neg_angle = 1-angle_highlight
 
 	var glow_highlight = flock_highlight/100

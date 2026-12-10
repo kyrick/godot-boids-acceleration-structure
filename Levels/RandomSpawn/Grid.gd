@@ -18,4 +18,4 @@ func _draw():
 
 func _process(_delta):
 	if visible:
-		update()
+		queue_redraw()

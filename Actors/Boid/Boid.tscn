@@ -1,11 +1,11 @@
-[gd_scene load_steps=3 format=2]
+[gd_scene format=3]
 
-[ext_resource path="res://Actors/Boid/sprites/Chick_Down_Medium.png" type="Texture2D" id=1]
-[ext_resource path="res://Actors/Boid/Boid.gd" type="Script" id=2]
+[ext_resource type="Texture2D" path="res://Actors/Boid/sprites/Chick_Down_Medium.png" id="1"]
+[ext_resource type="Script" path="res://Actors/Boid/Boid.gd" id="2"]
 
 [node name="Boid" type="Node2D"]
-script = ExtResource( 2 )
+script = ExtResource("2")
 
 [node name="Chicken" type="Sprite2D" parent="."]
-position = Vector2( 0, -0.902754 )
-texture = ExtResource( 1 )
+position = Vector2(0, -0.902754)
+texture = ExtResource("1")

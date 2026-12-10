@@ -1,28 +1,61 @@
-[gd_resource type="TileSet" load_steps=3 format=2]
+[gd_resource type="TileSet" format=3]
 
-[ext_resource path="res://Levels/common/Grass_Texture.png" type="Texture2D" id=1]
-[ext_resource path="res://Levels/common/Soil_Texture.png" type="Texture2D" id=2]
+[ext_resource type="Texture2D" path="res://Levels/common/Grass_Texture.png" id="1"]
+[ext_resource type="Texture2D" path="res://Levels/common/Soil_Texture.png" id="2"]
 
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_h4v4l"]
+texture = ExtResource("1")
+margins = Vector2i(96, 32)
+texture_region_size = Vector2i(64, 64)
+0:0/next_alternative_id = 8
+0:0/0 = 0
+0:0/1 = 1
+0:0/1/flip_h = true
+0:0/2 = 2
+0:0/2/flip_v = true
+0:0/3 = 3
+0:0/3/flip_h = true
+0:0/3/flip_v = true
+0:0/4 = 4
+0:0/4/transpose = true
+0:0/5 = 5
+0:0/5/flip_h = true
+0:0/5/transpose = true
+0:0/6 = 6
+0:0/6/flip_v = true
+0:0/6/transpose = true
+0:0/7 = 7
+0:0/7/flip_h = true
+0:0/7/flip_v = true
+0:0/7/transpose = true
 
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_tna7c"]
+texture = ExtResource("2")
+margins = Vector2i(96, 0)
+texture_region_size = Vector2i(64, 64)
+0:0/next_alternative_id = 8
+0:0/0 = 0
+0:0/1 = 1
+0:0/1/flip_h = true
+0:0/2 = 2
+0:0/2/flip_v = true
+0:0/3 = 3
+0:0/3/flip_h = true
+0:0/3/flip_v = true
+0:0/4 = 4
+0:0/4/transpose = true
+0:0/5 = 5
+0:0/5/flip_h = true
+0:0/5/transpose = true
+0:0/6 = 6
+0:0/6/flip_v = true
+0:0/6/transpose = true
+0:0/7 = 7
+0:0/7/flip_h = true
+0:0/7/flip_v = true
+0:0/7/transpose = true
 
 [resource]
-0/name = "Grass_Texture.png 0"
-0/texture = ExtResource( 1 )
-0/tex_offset = Vector2( 0, 0 )
-0/modulate = Color( 1, 1, 1, 1 )
-0/region = Rect2( 96, 32, 64, 64 )
-0/tile_mode = 0
-0/occluder_offset = Vector2( 0, 0 )
-0/navigation_offset = Vector2( 0, 0 )
-0/shapes = [  ]
-0/z_index = 0
-1/name = "Soil_Texture.png 1"
-1/texture = ExtResource( 2 )
-1/tex_offset = Vector2( 0, 0 )
-1/modulate = Color( 1, 1, 1, 1 )
-1/region = Rect2( 96, 0, 64, 64 )
-1/tile_mode = 0
-1/occluder_offset = Vector2( 0, 0 )
-1/navigation_offset = Vector2( 0, 0 )
-1/shapes = [  ]
-1/z_index = 0
+tile_size = Vector2i(64, 64)
+sources/0 = SubResource("TileSetAtlasSource_h4v4l")
+sources/1 = SubResource("TileSetAtlasSource_tna7c")
