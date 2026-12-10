@@ -1,4 +1,4 @@
-extends Node
+extends RefCounted
 
 var _cells: Array
 var _scale: int
