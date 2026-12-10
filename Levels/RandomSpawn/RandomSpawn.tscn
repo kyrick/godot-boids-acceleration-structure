@@ -4,7 +4,7 @@
 [ext_resource path="res://Levels/RandomSpawn/RandomSpawn.gd" type="Script" id=4]
 [ext_resource path="res://Levels/RandomSpawn/Grid.gd" type="Script" id=5]
 [ext_resource path="res://Nodes/UI/ControlsUI/ControlsUI.tscn" type="PackedScene" id=6]
-[ext_resource path="res://Levels/common/black_tile.png" type="Texture" id=7]
+[ext_resource path="res://Levels/common/black_tile.png" type="Texture2D" id=7]
 [ext_resource path="res://Levels/RandomSpawn/Container.gd" type="Script" id=8]
 
 [node name="RandomSpawn" type="Node2D"]
@@ -13,8 +13,8 @@ starting_boids = 1000
 Boid = ExtResource( 1 )
 
 [node name="Background" type="TextureRect" parent="."]
-margin_right = 1920.0
-margin_bottom = 1080.0
+offset_right = 1920.0
+offset_bottom = 1080.0
 texture = ExtResource( 7 )
 expand = true
 stretch_mode = 2
@@ -27,8 +27,8 @@ visible = false
 script = ExtResource( 5 )
 
 [node name="FlagArea" type="Container" parent="."]
-margin_right = 1919.0
-margin_bottom = 1083.0
+offset_right = 1919.0
+offset_bottom = 1083.0
 script = ExtResource( 8 )
 __meta__ = {
 "_edit_use_anchors_": false
@@ -43,6 +43,6 @@ visible = false
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-margin_top = 1008.0
+offset_top = 1008.0
 
 [connection signal="gui_input" from="FlagArea" to="FlagArea" method="_on_Container_gui_input"]
