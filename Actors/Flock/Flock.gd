@@ -68,6 +68,16 @@ var _glow_on := false  # copy of _glow.visible that worker threads may read
 func _ready() -> void:
 	add_to_group("boids")
 	randomize()
+	_build_layers()
+
+
+# (Re)create the two MultiMesh layers for the current style: soft circles
+# behind (view radius / glow), then the arrows on top.
+func _build_layers() -> void:
+	for layer in [_glow, _body]:
+		if layer != null:
+			remove_child(layer)
+			layer.queue_free()
 	_glow = _make_layer(CROW_CIRCLE if style == Style.CROW else STARLING_CIRCLE, style == Style.STARLING)
 	_body = _make_layer(ARROW, true)
 	_glow_on = style == Style.CROW
@@ -76,6 +86,16 @@ func _ready() -> void:
 		_glow.modulate = CROW_GLOW_COLOR
 	add_child(_glow)
 	add_child(_body)
+
+
+# Size the layers' instance buffers for `count` boids.
+func _resize_layers() -> void:
+	_body.multimesh.instance_count = 0
+	_body.multimesh.instance_count = count
+	_glow.multimesh.instance_count = 0
+	_glow.multimesh.instance_count = count
+	_body_buf.resize(count * BODY_STRIDE)
+	_glow_buf.resize(count * (BODY_STRIDE if style == Style.STARLING else 8))
 
 
 func _make_layer(texture: Texture2D, use_colors: bool) -> MultiMeshInstance2D:
@@ -114,12 +134,7 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 		vx[i] = v.x
 		vy[i] = v.y
 
-	_body.multimesh.instance_count = 0
-	_body.multimesh.instance_count = n
-	_glow.multimesh.instance_count = 0
-	_glow.multimesh.instance_count = n
-	_body_buf.resize(n * BODY_STRIDE)
-	_glow_buf.resize(n * (BODY_STRIDE if style == Style.STARLING else 8))
+	_resize_layers()
 	_next_vx.fill(0.0)
 	_next_vy.fill(0.0)
 	_draw_range(0, n)
@@ -307,8 +322,30 @@ func _draw_range(first: int, last: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_released("toggle_view_radius"):
-		_glow_on = not _glow_on
-		_glow.visible = _glow_on
+		set_glow(not _glow_on)
+
+
+## Switch between the crow and starling looks without respawning.
+func set_style(new_style: int) -> void:
+	if new_style == style:
+		return
+	style = new_style as Style
+	if not is_node_ready():
+		return
+	_build_layers()
+	_resize_layers()
+	if count > 0:
+		_draw_range(0, count)
+		_publish_visuals()
+
+
+func set_glow(on: bool) -> void:
+	_glow_on = on
+	_glow.visible = on
+
+
+func is_glow_on() -> bool:
+	return _glow_on
 
 
 func add_target(target_position: Vector2) -> void:
