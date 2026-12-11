@@ -3,7 +3,7 @@ extends Node2D
 @export var show_grid = true
 
 var struct_size: Vector2
-var struct_scale: int
+var struct_scale: float
 
 func _draw():
 	if show_grid and struct_size != null: 

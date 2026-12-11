@@ -18,8 +18,6 @@ var _targets = []
 var velocity: Vector2
 var stay_on_screen: = true
 
-# a 2D array of "cells"
-var flock = []
 var flock_size: int = 0
 
 
@@ -28,7 +26,9 @@ func _ready():
 	velocity = Vector2(randf_range(-1, 1), randf_range(-1, 1)).normalized() * max_speed
 
 
-func process(delta):
+## Advance one step. `vectors` is the AccelStructure.query() result for this boid:
+## [cohesion_dir, alignment_dir, separation_dir, neighbour_count]
+func process(delta, vectors: Array):
 	position += velocity * delta
 	
 	var screen_avoid_vector = Vector2.ZERO
@@ -37,9 +37,6 @@ func process(delta):
 	else:
 		wrap_screen()
 
-	# get cohesion, alginment, and separation vectors
-	var vectors = get_flock_status()
-	
 	# steer towards vectors
 	var cohesion_vector = vectors[0] * cohesion
 	var align_vector = vectors[1] * alignment
@@ -57,44 +54,6 @@ func process(delta):
 	velocity = (velocity + acceleration).limit_length(max_speed)
 	if velocity.length() <= min_speed:
 		velocity = (velocity * min_speed).limit_length(max_speed)
-
-
-func get_flock_status():
-	var center_vector: = Vector2()
-	var flock_center: = Vector2()
-	var align_vector: = Vector2()
-	var avoid_vector: = Vector2()
-	var other_count: = 0
-
-	for cell in flock:
-		for other in cell:
-			if other_count == max_flock_size:
-				break
-
-			if other == self:
-				continue
-
-			var other_pos: Vector2 = other.global_position
-			var other_velocity: Vector2 = other.velocity
-	
-			if global_position.distance_to(other_pos) < view_distance:
-				other_count += 1
-				align_vector += other_velocity
-				flock_center += other_pos
-		
-				var d = global_position.distance_to(other_pos)
-				if d < avoid_distance:
-					avoid_vector -= other_pos - global_position
-
-	if other_count:
-		align_vector /= other_count
-		flock_center /= other_count
-		center_vector = global_position.direction_to(flock_center)
-
-	return [center_vector.normalized(),
-			align_vector.normalized(), 
-			avoid_vector.normalized(), 
-			other_count]
 
 
 func get_random_target():
