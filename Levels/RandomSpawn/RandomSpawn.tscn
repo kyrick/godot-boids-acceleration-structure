@@ -16,8 +16,8 @@ Boid = ExtResource("1")
 offset_right = 1920.0
 offset_bottom = 1080.0
 texture = ExtResource("7")
-expand = true
-stretch_mode = 2
+expand_mode = 1
+stretch_mode = 1
 __meta__ = {
 "_edit_use_anchors_": false
 }

@@ -20,7 +20,7 @@ offset_bottom = 53.0
 offset_right = 369.0
 offset_bottom = 14.0
 text = "Control"
-align = 1
+horizontal_alignment = 1
 
 [node name="HBoxContainer" type="HBoxContainer" parent="VBoxContainer"]
 offset_top = 18.0
