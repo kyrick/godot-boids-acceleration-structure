@@ -3,8 +3,12 @@ extends RefCounted
 ##
 ## Everything lives in flat packed arrays (no per-cell arrays, no Node
 ## references) so the neighbour loop in query() is plain number crunching.
-## One instance is reused every frame: call configure(), set_body() for each
-## boid, rebuild(), then query() per boid.
+## The grid does not copy body data: configure() keeps references to the
+## caller's position/velocity arrays, so writes the caller makes are seen by
+## later queries. One instance is reused every frame: configure(), rebuild(),
+## then query() per body. After rebuild() the grid is only read, so query() can
+## be called from many threads at once as long as each thread passes its own
+## `out` and `ranges` scratch arrays.
 ##
 ## Cells are half the view distance wide, and query() searches every cell that
 ## can hold a neighbour, so it finds exactly the bodies a brute-force search
@@ -23,7 +27,7 @@ var _sy: int
 var _rows: int
 var _count: int = 0
 
-# per-body data, indexed by boid index
+# per-body data, indexed by boid index (shared with the caller, not copied)
 var _px := PackedFloat32Array()
 var _py := PackedFloat32Array()
 var _vx := PackedFloat32Array()
@@ -36,46 +40,31 @@ var _cell_of := PackedInt32Array()
 var _cell_start := PackedInt32Array()
 var _items := PackedInt32Array()
 
-# accumulators shared with _scan_cell (GDScript can't pass floats by reference)
-var _n: int
-var _align_x: float
-var _align_y: float
-var _center_x: float
-var _center_y: float
-var _avoid_x: float
-var _avoid_y: float
 
+func configure(unscaled_size: Vector2, view_distance: float, px: PackedFloat32Array, py: PackedFloat32Array, vx: PackedFloat32Array, vy: PackedFloat32Array) -> void:
+	_px = px
+	_py = py
+	_vx = vx
+	_vy = vy
+	_count = px.size()
 
-func configure(unscaled_size: Vector2, view_distance: float, body_count: int) -> void:
 	cell_size = maxf(view_distance / 2.0, MIN_CELL_SIZE)
 	_sx = int(floor(unscaled_size.x / cell_size))
 	_sy = int(floor(unscaled_size.y / cell_size))
 	size = Vector2(_sx, _sy)
 	_rows = _sy + 1
-	_count = body_count
 
 	var cells := (_sx + 1) * _rows
 	if _cell_start.size() != cells + 1:
 		_cell_start.resize(cells + 1)
-	if _px.size() != body_count:
-		_px.resize(body_count)
-		_py.resize(body_count)
-		_vx.resize(body_count)
-		_vy.resize(body_count)
-		_cell_x.resize(body_count)
-		_cell_y.resize(body_count)
-		_cell_of.resize(body_count)
-		_items.resize(body_count)
+	if _cell_x.size() != _count:
+		_cell_x.resize(_count)
+		_cell_y.resize(_count)
+		_cell_of.resize(_count)
+		_items.resize(_count)
 
 
-func set_body(i: int, pos: Vector2, vel: Vector2) -> void:
-	_px[i] = pos.x
-	_py[i] = pos.y
-	_vx[i] = vel.x
-	_vy[i] = vel.y
-
-
-## Bucket every body into its cell. Call after set_body() for all bodies.
+## Bucket every body into its cell from the current positions.
 func rebuild() -> void:
 	_cell_start.fill(0)
 	for i in _count:
@@ -97,85 +86,111 @@ func rebuild() -> void:
 		cursor[cell] += 1
 
 
-## Update a body's position/velocity after it moves. It stays in the cell it
-## was bucketed into by rebuild() until the next frame.
-func update_body(i: int, pos: Vector2, vel: Vector2) -> void:
-	_px[i] = pos.x
-	_py[i] = pos.y
-	_vx[i] = vel.x
-	_vy[i] = vel.y
-
-
-## Flocking inputs for body i from the bodies in its cell and the cells around it.
-## Returns [cohesion_dir, alignment_dir, separation_dir, neighbour_count].
-func query(i: int, view_distance: float, avoid_distance: float, max_count: int) -> Array:
-	_n = 0
-	_align_x = 0.0
-	_align_y = 0.0
-	_center_x = 0.0
-	_center_y = 0.0
-	_avoid_x = 0.0
-	_avoid_y = 0.0
-
-	var x := _px[i]
-	var y := _py[i]
-	var view2 := view_distance * view_distance
-	var avoid2 := avoid_distance * avoid_distance
-
+## Flocking inputs for body i from the bodies within view_distance of it, up to
+## max_count of them (closest cells first). Uses the bodies' current positions
+## and the cells from the last rebuild(). Returns the neighbour count and writes
+## three unit directions (zero if there are none) into `out`:
+##   out[0], out[1]  towards the neighbours' centre (cohesion)
+##   out[2], out[3]  along their average heading (alignment)
+##   out[4], out[5]  away from the ones closer than avoid_distance (separation)
+## `out` needs 6 floats and `ranges` 64 ints; they are scratch space owned by the caller.
+func query(i: int, view_distance: float, avoid_distance: float, max_count: int, out: PackedFloat32Array, ranges: PackedInt32Array) -> int:
+	var px := _px
+	var py := _py
+	var vx := _vx
+	var vy := _vy
+	var items := _items
+	var x := px[i]
+	var y := py[i]
 	var cx := _cell_x[i]
 	var cy := _cell_y[i]
-	_scan_cell(cx * _rows + cy, i, x, y, view2, avoid2, max_count)
 
-	# Search outward in square rings: ring r is every cell r steps away
-	# (Chebyshev distance), so closer cells are searched first.
+	# List the item ranges of the cells to search, nearest ring first.
+	# Ring r is every cell r steps away (Chebyshev distance).
+	var start := _cell_start
+	var rows := _rows
+	var nr := 0
+	var c := cx * rows + cy
+	if start[c + 1] > start[c]:
+		ranges[0] = start[c]
+		ranges[1] = start[c + 1]
+		nr = 2
 	var reach := ceili(view_distance / cell_size)
 	for r in range(1, reach + 1):
-		if _n == max_count:
-			break
 		var x0 := cx - r
 		var x1 := cx + r
 		var y0 := cy - r
 		var y1 := cy + r
 		for gx in range(maxi(x0, 0), mini(x1, _sx) + 1):
 			if y0 >= 0:
-				_scan_cell(gx * _rows + y0, i, x, y, view2, avoid2, max_count)
+				c = gx * rows + y0
+				if start[c + 1] > start[c]:
+					ranges[nr] = start[c]
+					ranges[nr + 1] = start[c + 1]
+					nr += 2
 			if y1 <= _sy:
-				_scan_cell(gx * _rows + y1, i, x, y, view2, avoid2, max_count)
+				c = gx * rows + y1
+				if start[c + 1] > start[c]:
+					ranges[nr] = start[c]
+					ranges[nr + 1] = start[c + 1]
+					nr += 2
 		for gy in range(maxi(y0 + 1, 0), mini(y1 - 1, _sy) + 1):
 			if x0 >= 0:
-				_scan_cell(x0 * _rows + gy, i, x, y, view2, avoid2, max_count)
+				c = x0 * rows + gy
+				if start[c + 1] > start[c]:
+					ranges[nr] = start[c]
+					ranges[nr + 1] = start[c + 1]
+					nr += 2
 			if x1 <= _sx:
-				_scan_cell(x1 * _rows + gy, i, x, y, view2, avoid2, max_count)
+				c = x1 * rows + gy
+				if start[c + 1] > start[c]:
+					ranges[nr] = start[c]
+					ranges[nr + 1] = start[c + 1]
+					nr += 2
 
-	var center := Vector2.ZERO
-	var align := Vector2.ZERO
-	if _n > 0:
-		align = Vector2(_align_x, _align_y) / _n
-		center = (Vector2(_center_x, _center_y) / _n - Vector2(x, y)).normalized()
-	return [center.normalized(),
-			align.normalized(),
-			Vector2(_avoid_x, _avoid_y).normalized(),
-			_n]
+	var view2 := view_distance * view_distance
+	var avoid2 := avoid_distance * avoid_distance
+	var n := 0
+	var align_x := 0.0
+	var align_y := 0.0
+	var center_x := 0.0
+	var center_y := 0.0
+	var avoid_x := 0.0
+	var avoid_y := 0.0
+	var ri := 0
+	while ri < nr and n < max_count:
+		for k in range(ranges[ri], ranges[ri + 1]):
+			if n == max_count:
+				break
+			var j := items[k]
+			if j == i:
+				continue
+			var ox := px[j]
+			var oy := py[j]
+			var dx := ox - x
+			var dy := oy - y
+			var d2 := dx * dx + dy * dy
+			if d2 < view2:
+				n += 1
+				align_x += vx[j]
+				align_y += vy[j]
+				center_x += ox
+				center_y += oy
+				if d2 < avoid2:
+					avoid_x -= dx
+					avoid_y -= dy
+		ri += 2
 
-
-func _scan_cell(cell: int, self_i: int, x: float, y: float, view2: float, avoid2: float, max_count: int) -> void:
-	for k in range(_cell_start[cell], _cell_start[cell + 1]):
-		if _n == max_count:
-			return
-		var j := _items[k]
-		if j == self_i:
-			continue
-		var ox := _px[j]
-		var oy := _py[j]
-		var dx := ox - x
-		var dy := oy - y
-		var d2 := dx * dx + dy * dy
-		if d2 < view2:
-			_n += 1
-			_align_x += _vx[j]
-			_align_y += _vy[j]
-			_center_x += ox
-			_center_y += oy
-			if d2 < avoid2:
-				_avoid_x -= dx
-				_avoid_y -= dy
+	var cohesion := Vector2.ZERO
+	var alignment := Vector2.ZERO
+	if n > 0:
+		alignment = Vector2(align_x, align_y).normalized()
+		cohesion = (Vector2(center_x, center_y) / n - Vector2(x, y)).normalized()
+	var separation := Vector2(avoid_x, avoid_y).normalized()
+	out[0] = cohesion.x
+	out[1] = cohesion.y
+	out[2] = alignment.x
+	out[3] = alignment.y
+	out[4] = separation.x
+	out[5] = separation.y
+	return n

@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="PackedScene" path="res://Actors/Crow/Crow.tscn" id="1"]
+[ext_resource type="Script" path="res://Actors/Flock/Flock.gd" id="9"]
 [ext_resource type="Script" path="res://Levels/RandomSpawn/RandomSpawn.gd" id="4"]
 [ext_resource type="Script" path="res://Levels/RandomSpawn/Grid.gd" id="5"]
 [ext_resource type="PackedScene" path="res://Nodes/UI/ControlsUI/ControlsUI.tscn" id="6"]
@@ -10,7 +10,6 @@
 [node name="RandomSpawn" type="Node2D"]
 script = ExtResource("4")
 starting_boids = 1000
-Boid = ExtResource("1")
 
 [node name="Background" type="TextureRect" parent="."]
 offset_right = 1920.0
@@ -37,6 +36,7 @@ __meta__ = {
 [node name="Flags" type="Node2D" parent="FlagArea"]
 
 [node name="Boids" type="Node2D" parent="."]
+script = ExtResource("9")
 
 [node name="ControlsUI" parent="." instance=ExtResource("6")]
 visible = false
