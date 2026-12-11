@@ -39,5 +39,6 @@ __meta__ = {
 script = ExtResource("9")
 
 [node name="ControlsUI" parent="." instance=ExtResource("6")]
+visible = false
 
 [connection signal="gui_input" from="FlagArea" to="FlagArea" method="_on_Container_gui_input"]
