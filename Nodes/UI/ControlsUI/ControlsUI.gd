@@ -200,7 +200,6 @@ func _build_look_row(parent: Container) -> void:
 	row.add_child(label)
 	_look = OptionButton.new()
 	_look.add_item("Crow")
-	_look.add_item("Starling")
 	_look.add_item("Neon")
 	_look.focus_mode = Control.FOCUS_NONE
 	_look.custom_minimum_size = Vector2(130, 0)

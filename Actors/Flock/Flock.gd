@@ -5,21 +5,19 @@ extends Node2D
 ##
 ## The sliders drive it through the "boids" group (set_cohesion(), ...).
 
-enum Style { CROW, STARLING, NEON }
+enum Style { CROW, NEON }
 
 const AccelStruct = preload("res://Nodes/AccelStruct/AccelStructure.gd")
 const ARROW: Texture2D = preload("res://Actors/Crow/sprites/arrow3.png")
 const CROW_CIRCLE: Texture2D = preload("res://Actors/Crow/sprites/circle.png")
-const STARLING_CIRCLE: Texture2D = preload("res://Actors/Starling/sprites/circle.png")
 
 # Body arrow, relative to the boid: offset along its heading, scale, and the
 # quarter turn that makes the arrow image point forward.
 const ARROW_OFFSET := 1.61354
 const ARROW_SCALE := 0.4
-# Soft circle behind each boid (the crows' view radius / the starlings' glow).
+# Soft circle behind each crow (its view radius).
 const CROW_GLOW_SCALE := 0.15
 const CROW_GLOW_COLOR := Color(0, 0.490196, 0, 0.0117647)
-const STARLING_GLOW_SCALE := 0.192159
 
 # NEON look: each boid is a comet (a streak that stretches with speed) over a soft
 # halo, both drawn additively, so crowds add up to bright, blooming cores. The colour
@@ -104,12 +102,11 @@ func _build_layers() -> void:
 	if style == Style.NEON:
 		_glow = _make_layer(_get_halo_texture(), true, true)
 		_body = _make_layer(_get_comet_texture(), true, true)
-		_glow_on = true
 	else:
-		_glow = _make_layer(CROW_CIRCLE if style == Style.CROW else STARLING_CIRCLE, style == Style.STARLING, false)
+		_glow = _make_layer(CROW_CIRCLE, false, false)
 		_body = _make_layer(ARROW, true, false)
-		_glow_on = style == Style.CROW
-	_glow.visible = _glow_on
+	_glow_on = true
+	_glow.visible = true
 	if style == Style.CROW:
 		_glow.modulate = CROW_GLOW_COLOR
 	_set_bloom(style == Style.NEON)
@@ -364,7 +361,6 @@ func _publish_visuals() -> void:
 # Write boids [first, last)'s transform and color into the MultiMesh buffers,
 # using the velocities computed this frame (_next_vx) and the highlight fade.
 func _draw_range(first: int, last: int) -> void:
-	var starling := style == Style.STARLING
 	var neon := style == Style.NEON
 	var palette := _palette
 	var draw_glow := _glow_on
@@ -430,39 +426,17 @@ func _draw_range(first: int, last: int) -> void:
 				glow[nb + 11] = halo_alpha
 			continue
 
-		var color: Color
-		if starling:
-			# hue follows the heading, measured from the screen's origin in the boid's own frame
-			var local_origin := Vector2(-x, -y).rotated(-heading)
-			var hue := (rad_to_deg((Vector2(hx, hy) - local_origin).angle()) + 180.0) / 360.0
-			color = Color.from_hsv(hue, 1, 1)
-			if draw_glow:
-				var g := i * BODY_STRIDE
-				var gc := Color.from_hsv(hue, 1, 1, h / 100.0)
-				glow[g] = STARLING_GLOW_SCALE
-				glow[g + 1] = 0.0
-				glow[g + 2] = 0.0
-				glow[g + 3] = x
-				glow[g + 4] = 0.0
-				glow[g + 5] = STARLING_GLOW_SCALE
-				glow[g + 6] = 0.0
-				glow[g + 7] = y
-				glow[g + 8] = gc.r
-				glow[g + 9] = gc.g
-				glow[g + 10] = gc.b
-				glow[g + 11] = gc.a
-		else:
-			color = Color(0, h, 0)
-			if draw_glow:
-				var g := i * 8
-				glow[g] = CROW_GLOW_SCALE
-				glow[g + 1] = 0.0
-				glow[g + 2] = 0.0
-				glow[g + 3] = x
-				glow[g + 4] = 0.0
-				glow[g + 5] = CROW_GLOW_SCALE
-				glow[g + 6] = 0.0
-				glow[g + 7] = y
+		var color := Color(0, h, 0)
+		if draw_glow:
+			var g := i * 8
+			glow[g] = CROW_GLOW_SCALE
+			glow[g + 1] = 0.0
+			glow[g + 2] = 0.0
+			glow[g + 3] = x
+			glow[g + 4] = 0.0
+			glow[g + 5] = CROW_GLOW_SCALE
+			glow[g + 6] = 0.0
+			glow[g + 7] = y
 
 		# the arrow sprite: turned a quarter turn, scaled, and nudged along the heading.
 		# (A QuadMesh is upside down compared to a Sprite2D, hence the +c / +s in the second axis.)
@@ -486,7 +460,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_glow(not _glow_on)
 
 
-## Switch between the crow and starling looks without respawning.
+## Switch between the crow and neon looks without respawning.
 func set_style(new_style: int) -> void:
 	if new_style == style:
 		return

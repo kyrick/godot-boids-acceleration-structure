@@ -12,7 +12,7 @@ For more information on boids see [Craig Reynolds Boids](https://en.wikipedia.or
 
 Click F5 to run the default scene
 
-The side panel has sliders for every flocking setting, the number of boids, the Crow / Starling / Neon look, and toggles for the grid and glow. Click a value box to type an exact number.
+The side panel has sliders for every flocking setting, the number of boids, the Crow / Neon look, and toggles for the grid and glow. Click a value box to type an exact number.
 
 Controls: 
 * left click - place a target flag
