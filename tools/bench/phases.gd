@@ -4,6 +4,7 @@ func _ready():
 	var svp := SubViewport.new(); svp.size = Vector2i(1920, 1080); add_child(svp)
 	var main = load("res://Levels/RandomSpawn/RandomSpawn.tscn").instantiate()
 	main.starting_boids = int(OS.get_cmdline_user_args()[0])
+	main.get_node("Boids").use_native = false  # this times the GDScript simulation
 	svp.add_child(main)
 	await get_tree().process_frame
 	await get_tree().process_frame

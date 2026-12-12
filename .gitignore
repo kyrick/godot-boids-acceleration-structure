@@ -15,3 +15,10 @@ export_presets.cfg
 # End of https://www.gitignore.io/api/godot
 
 dist/
+# native extension build output and its bindings checkout (see native/README.md)
+native/bin/
+native/godot-cpp/
+native/.sconsign.dblite
+native/.sconf_temp/
+*.os
+*.o

@@ -14,8 +14,8 @@ func _ready():
 func _process(delta):
 	flock.step(delta)
 
-	$Grid.struct_scale = flock.accel.cell_size
-	$Grid.struct_size = flock.accel.size
+	$Grid.struct_scale = flock.grid_cell_size()
+	$Grid.struct_size = flock.grid_size()
 
 
 func init_boids():

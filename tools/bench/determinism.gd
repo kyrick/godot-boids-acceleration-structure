@@ -8,6 +8,7 @@ func _ready():
 	for th in [true, false]:
 		var fl = load("res://Actors/Flock/Flock.gd").new()
 		fl.threaded = th
+		fl.use_native = false  # this checks the GDScript simulation; native_check.gd covers the native one
 		fl.random_sampling = random
 		svp.add_child(fl)
 		seed(123)

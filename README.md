@@ -2,7 +2,9 @@
 
 This is my second attempt at boids in godot. It uses an acceleration structure (a spatial partitioning scheme) to optimize the nearest neighbor lookups. All boid positions are bucketed into a uniform 2D grid whose cells are half the view distance wide. Each boid only looks at the cells around it that can contain a neighbor, then keeps the ones inside its view range, instead of looping over every other boid.
 
-The boids are plain data, not nodes: positions and velocities live in flat arrays, every boid is steered in parallel across CPU cores each frame, and they are drawn in two batched draws. That runs thousands of boids comfortably (about 200 fps for 3000 boids on a 20 core machine, and 77 fps for 10,000).
+The boids are plain data, not nodes: positions and velocities live in flat arrays, every boid is steered in parallel across CPU cores each frame, and they are drawn in two batched draws. That runs thousands of boids comfortably (about 200 fps for 3000 boids on a 20 core machine, and ~90 fps for 10,000).
+
+There is also an optional C++ version of the whole simulation (`native/`, see its README for the build). It behaves the same and is about 5x faster: 10,000 boids take about 2 ms a frame, and 100,000 run at 55+ fps. The game picks it up automatically when it has been built and otherwise uses the GDScript code.
 
 For more information on boids see [Craig Reynolds Boids](https://en.wikipedia.org/wiki/Boids). A more detailed breakdown of [Boids with pseudocode can be found here](http://www.kfish.org/boids/pseudocode.html).
 

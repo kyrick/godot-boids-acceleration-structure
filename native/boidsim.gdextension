@@ -1,0 +1,7 @@
+[configuration]
+entry_symbol = "boidsim_library_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+linux.debug.x86_64 = "res://native/bin/libboidsim.linux.template_release.x86_64.so"
+linux.release.x86_64 = "res://native/bin/libboidsim.linux.template_release.x86_64.so"

@@ -49,6 +49,9 @@ const CHUNK_SIZE := 64
 @export var style: Style = Style.CROW
 ## Spread each frame's steering across all CPU cores. The result is identical either way.
 @export var threaded := true
+## Run the simulation in the native BoidSim extension (native/, built with scons) when it
+## is available. Same behaviour as the GDScript code below, which stays as the fallback.
+@export var use_native := true
 
 # steering parameters, set by the sliders
 var max_speed := 100.0
@@ -94,6 +97,7 @@ var _cell_hue_y := PackedFloat32Array()
 var _env: WorldEnvironment
 static var _comet_texture: Texture2D
 static var _halo_texture: Texture2D
+var _sim: RefCounted  # the native BoidSim, or null when running the GDScript version
 var _glow_on := false  # copy of _glow.visible that worker threads may read
 
 
@@ -101,6 +105,8 @@ func _ready() -> void:
 	add_to_group("boids")
 	randomize()
 	_build_palette()
+	if use_native and ClassDB.class_exists(&"BoidSim"):
+		_sim = ClassDB.instantiate(&"BoidSim")
 	_build_layers()
 
 
@@ -224,6 +230,14 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 	screen_size = get_viewport_rect().size
 	count = n
 	targets.clear()
+	if _sim:
+		_push_native_params()
+		_sim.set_look(style, _glow_on)
+		_sim.set_targets(PackedVector2Array())
+		_sim.spawn(n, screen_size, randi())
+		_resize_layers()
+		_publish_visuals()
+		return
 	px.resize(n)
 	py.resize(n)
 	vx.resize(n)
@@ -260,6 +274,12 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 ## (and the steering can run on many threads at once).
 func step(delta: float) -> void:
 	if count == 0:
+		return
+	if _sim:
+		_push_native_params()
+		_sim.set_look(style, _glow_on)
+		_sim.step(delta)
+		_publish_visuals()
 		return
 
 	accel.configure(screen_size, view_distance, px, py, vx, vy)
@@ -395,9 +415,33 @@ func _steer_chunk(chunk: int) -> void:
 
 
 func _publish_visuals() -> void:
+	if _sim:
+		_body.multimesh.buffer = _sim.get_body_buffer()
+		if _glow_on:
+			_glow.multimesh.buffer = _sim.get_glow_buffer()
+		return
 	_body.multimesh.buffer = _body_buf
 	if _glow_on:
 		_glow.multimesh.buffer = _glow_buf
+
+
+func _push_native_params() -> void:
+	_sim.set_params(max_speed, min_speed, target_force, cohesion, alignment, separation,
+			view_distance, avoid_distance, max_flock_size, stay_on_screen, random_sampling, threaded)
+
+
+## True when the native extension is running the simulation.
+func is_native() -> bool:
+	return _sim != null
+
+
+## Grid cell width in pixels and grid size in cells (for drawing the grid).
+func grid_cell_size() -> float:
+	return _sim.get_grid_cell_size() if _sim else accel.cell_size
+
+
+func grid_size() -> Vector2:
+	return _sim.get_grid_size() if _sim else accel.size
 
 
 # Write boids [first, last)'s transform and color into the MultiMesh buffers,
@@ -513,7 +557,11 @@ func set_style(new_style: int) -> void:
 	_build_layers()
 	_resize_layers()
 	if count > 0:
-		_draw_range(0, count)
+		if _sim:
+			_sim.set_look(style, _glow_on)
+			_sim.refresh_visuals()
+		else:
+			_draw_range(0, count)
 		_publish_visuals()
 
 
@@ -532,10 +580,14 @@ func is_glow_on() -> bool:
 
 func add_target(target_position: Vector2) -> void:
 	targets.append(target_position)
+	if _sim:
+		_sim.set_targets(PackedVector2Array(targets))
 
 
 func clear_targets() -> void:
 	targets.clear()
+	if _sim:
+		_sim.set_targets(PackedVector2Array())
 
 
 func set_values(params: Dictionary) -> void:

@@ -1,0 +1,9 @@
+#!/usr/bin/env python
+# Builds the BoidSim GDExtension. See native/README.md.
+env = SConscript("godot-cpp/SConstruct")
+env.Append(CPPPATH=["src/"])
+if env["platform"] != "windows":
+    env.Append(CXXFLAGS=["-O3", "-fno-math-errno"])
+sources = Glob("src/*.cpp")
+library = env.SharedLibrary("bin/libboidsim{}{}".format(env["suffix"], env["SHLIBSUFFIX"]), source=sources)
+Default(library)
