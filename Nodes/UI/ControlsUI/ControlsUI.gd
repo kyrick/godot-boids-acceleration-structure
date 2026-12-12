@@ -203,6 +203,7 @@ func _build_look_row(parent: Container) -> void:
 	_look = OptionButton.new()
 	_look.add_item("Crow")
 	_look.add_item("Neon")
+	_look.add_item("Water")
 	_look.focus_mode = Control.FOCUS_NONE
 	_look.custom_minimum_size = Vector2(130, 0)
 	_look.item_selected.connect(func(index: int): _flock().set_style(index))

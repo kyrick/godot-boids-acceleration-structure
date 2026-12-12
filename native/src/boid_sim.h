@@ -19,7 +19,7 @@ class BoidSim : public RefCounted {
 	GDCLASS(BoidSim, RefCounted)
 
 public:
-	enum Look { LOOK_CROW = 0, LOOK_NEON = 1 };
+	enum Look { LOOK_CROW = 0, LOOK_NEON = 1, LOOK_WATER = 2 };
 
 	void spawn(int64_t n, Vector2 screen, int64_t seed);
 	void set_params(double max_speed, double min_speed, double target_force, double cohesion, double alignment,
@@ -59,6 +59,8 @@ private:
 	static constexpr float NEON_WIDTH = 7.0f;
 	static constexpr float NEON_HALO_SIZE = 44.0f;
 	static constexpr float COMET_W = 64.0f, COMET_H = 16.0f, HALO_TEX = 64.0f;
+	static constexpr float WAKE_SIZE = 18.0f;
+	static constexpr float WAKE_AMP = 0.0012f;
 	static constexpr float COLOUR_MIX_RATE = 4.0f;
 	static constexpr float COLOUR_JITTER = 0.03f;
 	static constexpr float COLOUR_LONER_JITTER = 0.18f;

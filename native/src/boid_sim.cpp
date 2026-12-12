@@ -483,6 +483,14 @@ void BoidSim::draw_range(int first, int last) {
 		highlight[i] = h;
 
 		float *b = B + (size_t)i * BODY_STRIDE;
+		if (look == LOOK_WATER) {
+			// a soft dot that pushes on the wave simulation; Flock.gd draws these into it
+			float wake = WAKE_SIZE / HALO_TEX;
+			b[0] = wake; b[1] = 0; b[2] = 0; b[3] = x;
+			b[4] = 0; b[5] = wake; b[6] = 0; b[7] = y;
+			b[8] = WAKE_AMP; b[9] = 0; b[10] = 0; b[11] = 1.0f;
+			continue;
+		}
 		if (neon) {
 			float speed = std::sqrt(hx * hx + hy * hy);
 			float crowd = std::clamp(h, 0.0f, 1.0f);

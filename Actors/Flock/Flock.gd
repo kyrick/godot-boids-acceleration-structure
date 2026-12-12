@@ -5,7 +5,7 @@ extends Node2D
 ##
 ## The sliders drive it through the "boids" group (set_cohesion(), ...).
 
-enum Style { CROW, NEON }
+enum Style { CROW, NEON, WATER }
 
 const AccelStruct = preload("res://Nodes/AccelStruct/AccelStructure.gd")
 const ARROW: Texture2D = preload("res://Actors/Crow/sprites/arrow3.png")
@@ -38,6 +38,16 @@ const COLOUR_LONER_JITTER := 0.18  # same for boids with almost nobody around
 const COLOUR_LONER_COUNT := 3      # "almost nobody": this many boids or fewer in the 3x3 cells
 const PALETTE_HUES := 64
 const PALETTE_CROWD_STEPS := 32
+
+# WATER look: each boid pushes down on a wave simulation (a hidden SubViewport running
+# wave_sim.gdshader at half resolution, at a fixed 60 steps a second), and water_surface.gdshader
+# draws the result. Boids outrun the waves, so each one trails a V-shaped wake.
+const WATER_SIM_SCALE := 0.5       # wave grid resolution relative to the screen
+const WATER_STEP := 1.0 / 60.0
+const WAKE_SIZE := 18.0            # pixels
+const WAKE_AMP := 0.0012            # height each boid adds per wave step
+const WAVE_SIM_SHADER: Shader = preload("res://Actors/Flock/water/wave_sim.gdshader")
+const WATER_SURFACE_SHADER: Shader = preload("res://Actors/Flock/water/water_surface.gdshader")
 
 const BODY_STRIDE := 12  # 2D transform (8 floats) + color (4 floats)
 const SCREEN_AVOID_FORCE := 10.0
@@ -95,6 +105,9 @@ var hue_y := PackedFloat32Array()
 var _cell_hue_x := PackedFloat32Array()  # per grid cell: sum of the boids' colour vectors
 var _cell_hue_y := PackedFloat32Array()
 var _env: WorldEnvironment
+var _water: Node2D  # WATER look: the wave SubViewport and the surface that displays it
+var _water_viewport: SubViewport
+var _water_time := 0.0
 static var _comet_texture: Texture2D
 static var _halo_texture: Texture2D
 var _sim: RefCounted  # the native BoidSim, or null when running the GDScript version
@@ -115,21 +128,79 @@ func _ready() -> void:
 func _build_layers() -> void:
 	for layer in [_glow, _body]:
 		if layer != null:
-			remove_child(layer)
+			layer.get_parent().remove_child(layer)
 			layer.queue_free()
+	if _water != null:
+		remove_child(_water)
+		_water.queue_free()
+		_water = null
+		_water_viewport = null
 	if style == Style.NEON:
 		_glow = _make_layer(_get_halo_texture(), true, true)
 		_body = _make_layer(_get_comet_texture(), true, true)
+	elif style == Style.WATER:
+		_glow = _make_layer(_get_halo_texture(), true, true)  # unused, keeps the two-layer structure
+		_body = _make_layer(_get_halo_texture(), true, true)  # the wakes, drawn into the wave simulation
 	else:
 		_glow = _make_layer(CROW_CIRCLE, false, false)
 		_body = _make_layer(ARROW, true, false)
-	_glow_on = true
-	_glow.visible = true
+	_glow_on = style != Style.WATER
+	_glow.visible = _glow_on
 	if style == Style.CROW:
 		_glow.modulate = CROW_GLOW_COLOR
-	_set_bloom(style == Style.NEON)
+	_set_bloom(style != Style.CROW)
 	add_child(_glow)
-	add_child(_body)
+	if style == Style.WATER:
+		_build_water()
+	else:
+		add_child(_body)
+
+
+# The wave simulation viewport (with the boids' wakes drawn into it) and the surface shown on screen.
+func _build_water() -> void:
+	var screen := get_viewport_rect().size
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i((screen * WATER_SIM_SCALE).round())
+	viewport.use_hdr_2d = true  # 16-bit float, so heights can be negative and fine-grained
+	viewport.disable_3d = true
+	viewport.transparent_bg = false
+	viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED  # stepped by _tick_water()
+
+	var step_rect := ColorRect.new()
+	step_rect.size = Vector2(viewport.size)
+	var step_material := ShaderMaterial.new()
+	step_material.shader = WAVE_SIM_SHADER
+	step_rect.material = step_material
+	viewport.add_child(step_rect)
+
+	_body.scale = Vector2.ONE * WATER_SIM_SCALE  # boid positions are in screen pixels
+	viewport.add_child(_body)
+
+	var surface := ColorRect.new()
+	surface.size = screen
+	var surface_material := ShaderMaterial.new()
+	surface_material.shader = WATER_SURFACE_SHADER
+	surface_material.set_shader_parameter("wave", viewport.get_texture())
+	surface_material.set_shader_parameter("wave_texel", Vector2(1.0, 1.0) / Vector2(viewport.size))
+	surface_material.set_shader_parameter("aspect", screen.x / screen.y)
+	surface.material = surface_material
+
+	_water = Node2D.new()
+	_water.add_child(viewport)
+	_water.add_child(surface)
+	add_child(_water)
+	move_child(_water, 0)  # under everything else
+	_water_viewport = viewport
+	_water_time = 0.0
+
+
+# Run one wave step per 1/60 s of real time (never more than one per frame).
+func _tick_water(delta: float) -> void:
+	_water_time += delta
+	if _water_time >= WATER_STEP:
+		_water_time = fmod(_water_time, WATER_STEP)
+		_water_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 # Size the layers' instance buffers for `count` boids.
@@ -275,6 +346,8 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 func step(delta: float) -> void:
 	if count == 0:
 		return
+	if style == Style.WATER:
+		_tick_water(delta)
 	if _sim:
 		_push_native_params()
 		_sim.set_look(style, _glow_on)
@@ -448,6 +521,7 @@ func grid_size() -> Vector2:
 # using the velocities computed this frame (_next_vx) and the highlight fade.
 func _draw_range(first: int, last: int) -> void:
 	var neon := style == Style.NEON
+	var water := style == Style.WATER
 	var palette := _palette
 	var draw_glow := _glow_on
 	var body := _body_buf
@@ -474,6 +548,23 @@ func _draw_range(first: int, last: int) -> void:
 		elif h > 0:
 			h -= 0.01
 		highlight[i] = h
+
+		if water:
+			var wb := i * BODY_STRIDE
+			var wake := WAKE_SIZE / HALO_SIZE
+			body[wb] = wake
+			body[wb + 1] = 0.0
+			body[wb + 2] = 0.0
+			body[wb + 3] = x
+			body[wb + 4] = 0.0
+			body[wb + 5] = wake
+			body[wb + 6] = 0.0
+			body[wb + 7] = y
+			body[wb + 8] = WAKE_AMP
+			body[wb + 9] = 0.0
+			body[wb + 10] = 0.0
+			body[wb + 11] = 1.0
+			continue
 
 		if neon:
 			var speed := sqrt(hx * hx + hy * hy)
@@ -566,6 +657,8 @@ func set_style(new_style: int) -> void:
 
 
 func set_glow(on: bool) -> void:
+	if style == Style.WATER:
+		return  # no glow layer in the water look
 	_glow_on = on
 	_glow.visible = on
 
