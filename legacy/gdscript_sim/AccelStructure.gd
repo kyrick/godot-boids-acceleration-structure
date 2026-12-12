@@ -234,9 +234,11 @@ func query(i: int, view_distance: float, avoid_distance: float, max_count: int, 
 					align_y += vy[j]
 					center_x += ox
 					center_y += oy
-					if d2 < avoid2:
-						avoid_x -= dx
-						avoid_y -= dy
+					if d2 < avoid2 and d2 > 0.0:
+						# push away, fading smoothly to nothing at the edge of personal space
+						var push := 1.0 / sqrt(d2) - 1.0 / avoid_distance
+						avoid_x -= dx * push
+						avoid_y -= dy * push
 					if n == max_count:
 						break
 			ri += 2
@@ -266,10 +268,13 @@ func query(i: int, view_distance: float, avoid_distance: float, max_count: int, 
 		out[0] = 0.0
 		out[1] = 0.0
 	var se := avoid_x * avoid_x + avoid_y * avoid_y
-	if se > 0.0:
+	if se > 1.0:  # a crowd pushes at full strength, a single far neighbour only a little
 		se = sqrt(se)
 		out[4] = avoid_x / se
 		out[5] = avoid_y / se
+	elif se > 0.0:
+		out[4] = avoid_x
+		out[5] = avoid_y
 	else:
 		out[4] = 0.0
 		out[5] = 0.0
@@ -376,9 +381,11 @@ func query_shuffled(i: int, view_distance: float, avoid_distance: float, max_cou
 					align_y += vy[j]
 					center_x += ox
 					center_y += oy
-					if d2 < avoid2:
-						avoid_x -= dx
-						avoid_y -= dy
+					if d2 < avoid2 and d2 > 0.0:
+						# push away, fading smoothly to nothing at the edge of personal space
+						var push := 1.0 / sqrt(d2) - 1.0 / avoid_distance
+						avoid_x -= dx * push
+						avoid_y -= dy * push
 					if n == max_count:
 						break
 		if n >= max_count:
@@ -407,10 +414,13 @@ func query_shuffled(i: int, view_distance: float, avoid_distance: float, max_cou
 		out[0] = 0.0
 		out[1] = 0.0
 	var se := avoid_x * avoid_x + avoid_y * avoid_y
-	if se > 0.0:
+	if se > 1.0:  # a crowd pushes at full strength, a single far neighbour only a little
 		se = sqrt(se)
 		out[4] = avoid_x / se
 		out[5] = avoid_y / se
+	elif se > 0.0:
+		out[4] = avoid_x
+		out[5] = avoid_y
 	else:
 		out[4] = 0.0
 		out[5] = 0.0

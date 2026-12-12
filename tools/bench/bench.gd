@@ -1,5 +1,5 @@
 extends Node
-# usage: godot --path . res://tools/bench/bench.tscn -- <boids> [neon|water|droplets|fluid] [gdscript]
+# usage: godot --path . res://tools/bench/bench.tscn -- <boids> [neon|water|droplets|fluid]
 var main
 var frames: Array[float] = []
 var proc: Array[float] = []
@@ -22,8 +22,6 @@ func _ready():
 		main.get_node("Boids").style = 1
 	elif args.size() > 1 and ["water", "droplets", "fluid"].has(args[1]):
 		main.get_node("Boids").style = ["water", "droplets", "fluid"].find(args[1]) + 2
-	if args.has("gdscript"):
-		main.get_node("Boids").use_native = false
 	add_child(main)
 func _process(d):
 	if main == null: return

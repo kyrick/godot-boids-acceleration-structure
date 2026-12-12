@@ -39,7 +39,7 @@ const SECTIONS := [
 
 const MIN_BOIDS := 100
 ## The GDScript simulation tops out around 20k boids; the native one (native/) goes far past that.
-var MAX_BOIDS := 300000 if ClassDB.class_exists(&"BoidSim") else 20000
+const MAX_BOIDS := 300000
 
 ## The level this panel controls (set by RandomSpawn).
 var sim: Node

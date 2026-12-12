@@ -41,6 +41,7 @@ public:
 	PackedVector2Array get_positions() const;
 	PackedVector2Array get_velocities() const;
 	PackedInt32Array get_flock_sizes() const;
+	PackedVector2Array get_hues() const; // each boid's colour as (cos, sin) of its angle on the colour wheel
 
 protected:
 	static void _bind_methods();

@@ -35,6 +35,7 @@ void BoidSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_positions"), &BoidSim::get_positions);
 	ClassDB::bind_method(D_METHOD("get_velocities"), &BoidSim::get_velocities);
 	ClassDB::bind_method(D_METHOD("get_flock_sizes"), &BoidSim::get_flock_sizes);
+	ClassDB::bind_method(D_METHOD("get_hues"), &BoidSim::get_hues);
 }
 
 // ---------------------------------------------------------------- setup
@@ -131,6 +132,13 @@ PackedVector2Array BoidSim::get_velocities() const {
 	a.resize(count);
 	for (int i = 0; i < count; i++) a.set(i, Vector2(vx[i], vy[i]));
 	return a;
+}
+
+PackedVector2Array BoidSim::get_hues() const {
+	PackedVector2Array out;
+	out.resize(count);
+	for (int i = 0; i < count; i++) out[i] = Vector2(hue_x[i], hue_y[i]);
+	return out;
 }
 
 PackedInt32Array BoidSim::get_flock_sizes() const {
@@ -292,9 +300,11 @@ void BoidSim::query(int i, int shuffle, Neighbours &out) const {
 					align_y += VY[j];
 					center_x += ox;
 					center_y += oy;
-					if (d2 < avoid2) {
-						avoid_x -= dx;
-						avoid_y -= dy;
+					if (d2 < avoid2 && d2 > 0.0f) {
+						// push away, fading smoothly to nothing at the edge of personal space
+						float push = 1.0f / std::sqrt(d2) - 1.0f / avoid_distance;
+						avoid_x -= dx * push;
+						avoid_y -= dy * push;
 					}
 					if (n == max_flock) break;
 				}
@@ -320,7 +330,13 @@ void BoidSim::query(int i, int shuffle, Neighbours &out) const {
 	} else {
 		out.ali_x = out.ali_y = out.coh_x = out.coh_y = 0.0f;
 	}
-	unit(avoid_x, avoid_y, out.sep_x, out.sep_y);
+	float se2 = avoid_x * avoid_x + avoid_y * avoid_y;
+	if (se2 > 1.0f) { // a crowd pushes at full strength, a single far neighbour only a little
+		unit(avoid_x, avoid_y, out.sep_x, out.sep_y);
+	} else {
+		out.sep_x = avoid_x;
+		out.sep_y = avoid_y;
+	}
 }
 
 // ---------------------------------------------------------------- step
@@ -341,6 +357,12 @@ void BoidSim::move_chunk(int chunk) {
 		if (!stay_on_screen) {
 			px[i] = px[i] - screen.x * std::floor(px[i] / screen.x);
 			py[i] = py[i] - screen.y * std::floor(py[i] / screen.y);
+		} else {
+			// last resort if the soft wall push was not enough: stop at the edge
+			if (px[i] < 0.0f) { px[i] = 0.0f; vx[i] = std::max(vx[i], 0.0f); }
+			else if (px[i] > screen.x) { px[i] = screen.x; vx[i] = std::min(vx[i], 0.0f); }
+			if (py[i] < 0.0f) { py[i] = 0.0f; vy[i] = std::max(vy[i], 0.0f); }
+			else if (py[i] > screen.y) { py[i] = screen.y; vy[i] = std::min(vy[i], 0.0f); }
 		}
 		int cx = std::clamp((int)std::floor(px[i] / cell_size), 0, sx);
 		int cy = std::clamp((int)std::floor(py[i] / cell_size), 0, sy);
@@ -394,8 +416,8 @@ void BoidSim::steer_chunk(int chunk) {
 			}
 		}
 
-		float ax = nb.ali_x * alignment + nb.coh_x * cohesion + nb.sep_x * separation + avoid_x;
-		float ay = nb.ali_y * alignment + nb.coh_y * cohesion + nb.sep_y * separation + avoid_y;
+		float ax = nb.ali_x * alignment + nb.coh_x * cohesion + nb.sep_x * separation;
+		float ay = nb.ali_y * alignment + nb.coh_y * cohesion + nb.sep_y * separation;
 		if (!targets.empty()) {
 			float tx = 0, ty = 0;
 			for (const Vector2 &t : targets) {
@@ -414,6 +436,8 @@ void BoidSim::steer_chunk(int chunk) {
 		ay += (say[i] - ay) * smoothing;
 		sax[i] = ax;
 		say[i] = ay;
+		ax += avoid_x; // the wall push is not smoothed: it has to act at once
+		ay += avoid_y;
 
 		float ux = vx[i] + ax, uy = vy[i] + ay;
 		float len = std::sqrt(ux * ux + uy * uy);
@@ -422,14 +446,9 @@ void BoidSim::steer_chunk(int chunk) {
 			uy *= max_speed / len;
 			len = max_speed;
 		}
-		if (len <= min_speed) {
-			ux *= min_speed;
-			uy *= min_speed;
-			float l2 = std::sqrt(ux * ux + uy * uy);
-			if (l2 > max_speed) {
-				ux *= max_speed / l2;
-				uy *= max_speed / l2;
-			}
+		if (len < min_speed && len > 0.0001f) { // continuous: speed is just held at the minimum
+			ux *= min_speed / len;
+			uy *= min_speed / len;
 		}
 		nvx[i] = ux;
 		nvy[i] = uy;
