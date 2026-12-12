@@ -103,6 +103,45 @@ func bucket() -> void:
 		cursor[cell] += 1
 
 
+## For every cell, the sum of two per-body values over the bodies in it (e.g. a colour
+## vector). Call after bucket(); serial. `sum_a` / `sum_b` are resized and overwritten.
+func sum_by_cell(a: PackedFloat32Array, b: PackedFloat32Array, sum_a: PackedFloat32Array, sum_b: PackedFloat32Array) -> void:
+	var cells := _cell_start.size() - 1
+	if sum_a.size() != cells:
+		sum_a.resize(cells)
+		sum_b.resize(cells)
+	sum_a.fill(0.0)
+	sum_b.fill(0.0)
+	var cell_of := _cell_of
+	for i in _count:
+		var c := cell_of[i]
+		sum_a[c] += a[i]
+		sum_b[c] += b[i]
+
+
+## The cell sums from sum_by_cell() added up over the 3x3 cells around body i's own cell,
+## and the number of bodies in them: out[0] = sum of sum_a, out[1] = sum of sum_b,
+## out[2] = body count (including i). Read-only, safe to call from many threads.
+func neighbourhood_sums(i: int, sum_a: PackedFloat32Array, sum_b: PackedFloat32Array, out: PackedFloat32Array) -> void:
+	var cx := _cell_x[i]
+	var cy := _cell_y[i]
+	var y0 := maxi(cy - 1, 0)
+	var y1 := mini(cy + 1, _sy)
+	var start := _cell_start
+	var a := 0.0
+	var b := 0.0
+	var n := 0
+	for gx in range(maxi(cx - 1, 0), mini(cx + 1, _sx) + 1):
+		var base := gx * _rows
+		n += start[base + y1 + 1] - start[base + y0]
+		for c in range(base + y0, base + y1 + 1):
+			a += sum_a[c]
+			b += sum_b[c]
+	out[0] = a
+	out[1] = b
+	out[2] = n
+
+
 ## Flocking inputs for body i from the bodies within view_distance of it, up to
 ## max_count of them (closest cells first). Uses the bodies' current positions
 ## and the cells from the last rebuild(). Returns the neighbour count and writes

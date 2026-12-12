@@ -28,7 +28,15 @@ const NEON_WIDTH := 7.0
 const NEON_HALO_SIZE := 44.0
 const COMET_SIZE := Vector2i(64, 16)
 const HALO_SIZE := 64
-const PALETTE_HEADINGS := 64
+# NEON colour mixing: every boid carries a colour (an angle on the colour wheel, kept as
+# a unit vector so averaging works) and each frame moves toward the average colour of the
+# boids around it. Flocks settle on one colour, merging flocks blend theirs, and boids
+# that wander off alone drift toward new ones.
+const COLOUR_MIX_RATE := 4.0       # how fast a boid takes on its surroundings' colour (per second)
+const COLOUR_JITTER := 0.03        # random hue walk, radians per frame (flocks slowly shift)
+const COLOUR_LONER_JITTER := 0.18  # same for boids with almost nobody around
+const COLOUR_LONER_COUNT := 3      # "almost nobody": this many boids or fewer in the 3x3 cells
+const PALETTE_HUES := 64
 const PALETTE_CROWD_STEPS := 32
 
 const BODY_STRIDE := 12  # 2D transform (8 floats) + color (4 floats)
@@ -78,7 +86,11 @@ var _frame := 0
 ## Pick a varied sample of the neighbours when there are more than max_flock_size,
 ## instead of always the same ones. Off keeps the fixed, nearest-cells-first order.
 var random_sampling := false
-var _palette := PackedColorArray()  # (heading, crowding) -> neon colour
+var _palette := PackedColorArray()  # (colour angle, crowding) -> neon colour
+var hue_x := PackedFloat32Array()  # each boid's colour, as cos / sin of its angle on the colour wheel
+var hue_y := PackedFloat32Array()
+var _cell_hue_x := PackedFloat32Array()  # per grid cell: sum of the boids' colour vectors
+var _cell_hue_y := PackedFloat32Array()
 var _env: WorldEnvironment
 static var _comet_texture: Texture2D
 static var _halo_texture: Texture2D
@@ -192,19 +204,17 @@ static func _get_halo_texture() -> Texture2D:
 	return _halo_texture
 
 
-# Neon colours: the hue follows the heading (a sweep from cyan through blue to pink, so
-# turning flocks visibly change colour) and the brightness follows how crowded the boid's
+# Neon colours: the hue is the boid's colour angle, the brightness follows how crowded its
 # surroundings are (loners are dim, flocks glow). Values above 1 are intentional (HDR):
-# they are what makes the bloom. Index: heading_step * PALETTE_CROWD_STEPS + crowd_step.
+# they are what makes the bloom. Index: hue_step * PALETTE_CROWD_STEPS + crowd_step.
 func _build_palette() -> void:
-	_palette.resize(PALETTE_HEADINGS * PALETTE_CROWD_STEPS)
-	for hd in PALETTE_HEADINGS:
-		var angle := (hd + 0.5) / PALETTE_HEADINGS * TAU
-		var hue := 0.52 + 0.43 * (0.5 + 0.5 * cos(angle - 0.8))
+	_palette.resize(PALETTE_HUES * PALETTE_CROWD_STEPS)
+	for hd in PALETTE_HUES:
+		var hue := (hd + 0.5) / PALETTE_HUES
 		for cs in PALETTE_CROWD_STEPS:
 			var crowd := cs / float(PALETTE_CROWD_STEPS - 1)
-			var c := Color.from_hsv(hue, 0.85 - 0.25 * crowd, 0.35 + 0.65 * crowd)
-			var boost := 0.8 + 0.7 * crowd
+			var c := Color.from_hsv(hue, 0.8 - 0.25 * crowd, 0.35 + 0.65 * crowd)
+			var boost := 0.75 + 0.45 * crowd
 			_palette[hd * PALETTE_CROWD_STEPS + cs] = Color(c.r * boost, c.g * boost, c.b * boost, 1.0)
 
 
@@ -222,6 +232,8 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 	_next_vy.resize(n)
 	highlight.resize(n)
 	flock_size.resize(n)
+	hue_x.resize(n)
+	hue_y.resize(n)
 	highlight.fill(0.0)
 	flock_size.fill(0)
 	for i in n:
@@ -230,6 +242,9 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 		var v := Vector2(randf_range(-1, 1), randf_range(-1, 1)).normalized() * max_speed
 		vx[i] = v.x
 		vy[i] = v.y
+		var hue_angle := randf() * TAU
+		hue_x[i] = cos(hue_angle)
+		hue_y[i] = sin(hue_angle)
 
 	_resize_layers()
 	_next_vx.fill(0.0)
@@ -256,6 +271,8 @@ func step(delta: float) -> void:
 	# move everyone and find their grid cells, then bucket them (serial), then steer
 	_run(_move_chunk, chunks, parallel and count >= PARALLEL_MOVE_MIN, "boid movement")
 	accel.bucket()
+	if style == Style.NEON:
+		accel.sum_by_cell(hue_x, hue_y, _cell_hue_x, _cell_hue_y)
 	_run(_steer_chunk, chunks, parallel, "boid steering")
 
 	# the new velocities become the current ones
@@ -306,6 +323,11 @@ func _steer_chunk(chunk: int) -> void:
 	var have_targets := not targets.is_empty()
 	var shuffled := random_sampling
 	var frame := _frame
+	var neon := style == Style.NEON
+	var mix := PackedFloat32Array()
+	mix.resize(3)
+	# each boid updates its colour every other frame, at twice the strength
+	var mix_k := 1.0 - exp(-COLOUR_MIX_RATE * 2.0 * _delta)
 
 	for i in range(first, last):
 		var x := px[i]
@@ -331,6 +353,26 @@ func _steer_chunk(chunk: int) -> void:
 			flock_size[i] = accel.query_shuffled(i, view_distance, avoid_distance, max_flock_size, out, ranges, frame)
 		else:
 			flock_size[i] = accel.query(i, view_distance, avoid_distance, max_flock_size, out, ranges)
+
+		if neon and (i + frame) & 1 == 0:
+			# take on the colour of the surroundings, plus a little random walk
+			accel.neighbourhood_sums(i, _cell_hue_x, _cell_hue_y, mix)
+			var hx0 := hue_x[i]
+			var hy0 := hue_y[i]
+			var around := sqrt(mix[0] * mix[0] + mix[1] * mix[1])
+			var alone := mix[2] <= COLOUR_LONER_COUNT
+			if around > 0.0001 and not alone:
+				hx0 += (mix[0] / around - hx0) * mix_k
+				hy0 += (mix[1] / around - hy0) * mix_k
+			var rnd := float((((i * 73856093) ^ (frame * 19349663)) >> 5) & 1023) / 511.5 - 1.0
+			var turn := rnd * (COLOUR_LONER_JITTER if alone else COLOUR_JITTER)
+			# (a turn this small: cos ~ 1, sin ~ turn, and we normalize below anyway)
+			var nx := hx0 - hy0 * turn
+			var ny := hy0 + hx0 * turn
+			var norm := sqrt(nx * nx + ny * ny)
+			if norm > 0.0001:
+				hue_x[i] = nx / norm
+				hue_y[i] = ny / norm
 
 		var acceleration := Vector2(out[2], out[3]) * alignment \
 				+ Vector2(out[0], out[1]) * cohesion \
@@ -392,7 +434,8 @@ func _draw_range(first: int, last: int) -> void:
 		if neon:
 			var speed := sqrt(hx * hx + hy * hy)
 			var crowd := clampf(h, 0.0, 1.0)
-			var tint := palette[int((heading + PI) / TAU * (PALETTE_HEADINGS - 0.001)) * PALETTE_CROWD_STEPS + int(crowd * (PALETTE_CROWD_STEPS - 0.001))]
+			var hue_t := (atan2(hue_y[i], hue_x[i]) + PI) / TAU
+			var tint := palette[int(hue_t * (PALETTE_HUES - 0.001)) * PALETTE_CROWD_STEPS + int(crowd * (PALETTE_CROWD_STEPS - 0.001))]
 			var length := NEON_TAIL_BASE + speed * NEON_TAIL_PER_SPEED
 			var tail_x := length / COMET_SIZE.x
 			var tail_y := NEON_WIDTH / COMET_SIZE.y
