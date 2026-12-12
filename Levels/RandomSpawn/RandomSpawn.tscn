@@ -1,44 +1,38 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://uya7g0jp65jw"]
 
-[ext_resource type="Script" path="res://Actors/Flock/Flock.gd" id="9"]
-[ext_resource type="Script" path="res://Levels/RandomSpawn/RandomSpawn.gd" id="4"]
-[ext_resource type="Script" path="res://Levels/RandomSpawn/Grid.gd" id="5"]
+[ext_resource type="Script" uid="uid://bsm8ce7q31o8p" path="res://Levels/RandomSpawn/RandomSpawn.gd" id="4"]
+[ext_resource type="Script" uid="uid://d3gyq1nk0a5tu" path="res://Levels/RandomSpawn/Grid.gd" id="5"]
 [ext_resource type="PackedScene" path="res://Nodes/UI/ControlsUI/ControlsUI.tscn" id="6"]
-[ext_resource type="Texture2D" path="res://Levels/common/black_tile.png" id="7"]
-[ext_resource type="Script" path="res://Levels/RandomSpawn/Container.gd" id="8"]
+[ext_resource type="Texture2D" uid="uid://ckf0najryp6va" path="res://Levels/common/black_tile.png" id="7"]
+[ext_resource type="Script" uid="uid://b5dufmxnghisp" path="res://Levels/RandomSpawn/Container.gd" id="8"]
+[ext_resource type="Script" uid="uid://d2n3y32ffejq" path="res://Actors/Flock/Flock.gd" id="9"]
 
-[node name="RandomSpawn" type="Node2D"]
+[node name="RandomSpawn" type="Node2D" unique_id=1490055405]
 script = ExtResource("4")
 starting_boids = 1000
 
-[node name="Background" type="TextureRect" parent="."]
+[node name="Background" type="TextureRect" parent="." unique_id=1494664429]
 offset_right = 1920.0
 offset_bottom = 1080.0
 texture = ExtResource("7")
 expand_mode = 1
 stretch_mode = 1
-__meta__ = {
-"_edit_use_anchors_": false
-}
 
-[node name="Grid" type="Node2D" parent="."]
+[node name="Grid" type="Node2D" parent="." unique_id=1716990533]
 visible = false
 script = ExtResource("5")
 
-[node name="FlagArea" type="Container" parent="."]
+[node name="FlagArea" type="Container" parent="." unique_id=13022747]
 offset_right = 1919.0
 offset_bottom = 1083.0
 script = ExtResource("8")
-__meta__ = {
-"_edit_use_anchors_": false
-}
 
-[node name="Flags" type="Node2D" parent="FlagArea"]
+[node name="Flags" type="Node2D" parent="FlagArea" unique_id=1825833868]
 
-[node name="Boids" type="Node2D" parent="."]
+[node name="Boids" type="Node2D" parent="." unique_id=916654890]
 script = ExtResource("9")
 
-[node name="ControlsUI" parent="." instance=ExtResource("6")]
+[node name="ControlsUI" parent="." unique_id=264406959 instance=ExtResource("6")]
 visible = false
 
 [connection signal="gui_input" from="FlagArea" to="FlagArea" method="_on_Container_gui_input"]
