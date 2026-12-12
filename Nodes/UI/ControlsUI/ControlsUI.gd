@@ -22,7 +22,7 @@ const SECTIONS := [
 	["Flocking", [
 		["cohesion", "Cohesion", 0.0, 10.0, 0.1, 2.0, "Steer toward the centre of nearby boids"],
 		["alignment", "Alignment", 0.0, 10.0, 0.1, 3.0, "Match the heading of nearby boids"],
-		["separation", "Separation", 0.0, 10.0, 0.1, 3.0, "Steer away from boids that are too close"],
+		["separation", "Separation", 0.0, 10.0, 0.1, 6.0, "Steer away from boids that are too close"],
 	]],
 	["Movement", [
 		["min_speed", "Min speed", 0.0, 500.0, 1.0, 90.0, "Boids slower than this are sped up"],
@@ -32,7 +32,7 @@ const SECTIONS := [
 	]],
 	["Perception", [
 		["view_distance", "View distance", 5.0, 200.0, 1.0, 80.0, "How far a boid can see, in pixels"],
-		["avoid_distance", "Personal space", 1.0, 100.0, 1.0, 15.0, "Boids closer than this push apart (also how far from the screen edge they turn back)"],
+		["avoid_distance", "Personal space", 1.0, 100.0, 1.0, 20.0, "Boids closer than this push apart (also how far from the screen edge they turn back)"],
 		["max_flock_size", "Max neighbours", 1.0, 300.0, 1.0, 25.0, "A boid only reacts to this many neighbours (the closest ones)"],
 	]],
 ]

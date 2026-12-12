@@ -86,9 +86,9 @@ var min_speed := 80.0
 var target_force := 2.0
 var cohesion := 2.0
 var alignment := 3.0
-var separation := 5.0
+var separation := 6.0
 var view_distance := 50.0
-var avoid_distance := 15.0
+var avoid_distance := 20.0
 var max_flock_size := 15
 var stay_on_screen := true
 ## Steering inertia 0..1: how much of last frame's steering carries over, so turns ease in and out.
