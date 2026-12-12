@@ -35,6 +35,7 @@ const HALO_SIZE := 64
 const COLOUR_MIX_RATE := 4.0       # how fast a boid takes on its surroundings' colour (per second)
 const COLOUR_JITTER := 0.03        # random hue walk, radians per frame (flocks slowly shift)
 const COLOUR_LONER_JITTER := 0.18  # same for boids with almost nobody around
+const COLOUR_SOURCE_RATE := 1.0    # pull toward the drifting colour field (per second), so variety never dies out
 const COLOUR_LONER_COUNT := 3      # "almost nobody": this many boids or fewer in the 3x3 cells
 const PALETTE_HUES := 64
 const PALETTE_CROWD_STEPS := 32
@@ -117,6 +118,7 @@ var _body_buf := PackedFloat32Array()
 var _glow_buf := PackedFloat32Array()
 var _delta := 0.0
 var _frame := 0
+var _colour_time := 0.0  # seconds, drives the drifting colour field
 ## Pick a varied sample of the neighbours when there are more than max_flock_size,
 ## instead of always the same ones. Off keeps the fixed, nearest-cells-first order.
 var random_sampling := false
@@ -434,6 +436,7 @@ func step(delta: float) -> void:
 	accel.configure(screen_size, view_distance, px, py, vx, vy)
 	_delta = delta
 	_frame = (_frame + 1) & 0xffff
+	_colour_time += _delta
 	var chunks := ceili(float(count) / CHUNK_SIZE)
 	var parallel := threaded and chunks > 1
 
@@ -497,6 +500,7 @@ func _steer_chunk(chunk: int) -> void:
 	mix.resize(3)
 	# each boid updates its colour every other frame, at twice the strength
 	var mix_k := 1.0 - exp(-COLOUR_MIX_RATE * 2.0 * _delta)
+	var source_k := 1.0 - exp(-COLOUR_SOURCE_RATE * 2.0 * _delta)
 
 	for i in range(first, last):
 		var x := px[i]
@@ -524,6 +528,11 @@ func _steer_chunk(chunk: int) -> void:
 			if around > 0.0001 and not alone:
 				hx0 += (mix[0] / around - hx0) * mix_k
 				hy0 += (mix[1] / around - hy0) * mix_k
+			# Averaging with neighbours only ever merges colours, so on its own everything ends up
+			# one colour. A slowly drifting colour field across the screen keeps feeding in new hues.
+			var field := (x * 0.0042 + y * 0.0031) + 1.6 * sin(y * 0.0021 + _colour_time * 0.07) + _colour_time * 0.05
+			hx0 += (cos(field) - hx0) * source_k
+			hy0 += (sin(field) - hy0) * source_k
 			var rnd := float((((i * 73856093) ^ (frame * 19349663)) >> 5) & 1023) / 511.5 - 1.0
 			var turn := rnd * (COLOUR_LONER_JITTER if alone else COLOUR_JITTER)
 			# (a turn this small: cos ~ 1, sin ~ turn, and we normalize below anyway)

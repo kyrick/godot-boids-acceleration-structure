@@ -63,6 +63,7 @@ private:
 	static constexpr float WAKE_SIZE = 18.0f;
 	static constexpr float WAKE_AMP = 0.0036f;
 	static constexpr float COLOUR_MIX_RATE = 4.0f;
+	static constexpr float COLOUR_SOURCE_RATE = 1.0f;
 	static constexpr float COLOUR_JITTER = 0.03f;
 	static constexpr float COLOUR_LONER_JITTER = 0.18f;
 	static constexpr int COLOUR_LONER_COUNT = 3;
@@ -92,6 +93,7 @@ private:
 	std::vector<int> flock_size;
 	float delta = 0;
 	int frame = 0;
+	float colour_time = 0.0f; // seconds, drives the drifting colour field
 
 	// grid
 	float cell_size = 40;

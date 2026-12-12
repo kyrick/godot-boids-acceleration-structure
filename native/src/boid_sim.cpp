@@ -354,6 +354,7 @@ void BoidSim::steer_chunk(int chunk) {
 	int first = chunk * CHUNK, last = std::min(first + CHUNK, count);
 	const bool neon = uses_hue();
 	const float mix_k = 1.0f - std::exp(-COLOUR_MIX_RATE * 2.0f * delta);
+	const float source_k = 1.0f - std::exp(-COLOUR_SOURCE_RATE * 2.0f * delta);
 	const bool shuffled = random_sampling;
 
 	for (int i = first; i < last; i++) {
@@ -380,6 +381,9 @@ void BoidSim::steer_chunk(int chunk) {
 				hx0 += (ma / around - hx0) * mix_k;
 				hy0 += (mb / around - hy0) * mix_k;
 			}
+			float field = (x * 0.0042f + y * 0.0031f) + 1.6f * std::sin(y * 0.0021f + colour_time * 0.07f) + colour_time * 0.05f;
+			hx0 += (std::cos(field) - hx0) * source_k;
+			hy0 += (std::sin(field) - hy0) * source_k;
 			float rnd = float((((int64_t)i * 73856093 ^ (int64_t)frame * 19349663) >> 5) & 1023) / 511.5f - 1.0f;
 			float turn = rnd * (alone ? COLOUR_LONER_JITTER : COLOUR_JITTER);
 			float nx = hx0 - hy0 * turn, ny = hy0 + hx0 * turn;
@@ -438,6 +442,7 @@ void BoidSim::step(double p_delta) {
 	if (count == 0) return;
 	delta = (float)p_delta;
 	frame = (frame + 1) & 0xffff;
+	colour_time += delta;
 	configure_grid();
 	int chunks = (count + CHUNK - 1) / CHUNK;
 	bool par = threaded && chunks > 1;
