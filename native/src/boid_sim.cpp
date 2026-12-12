@@ -252,65 +252,131 @@ void BoidSim::query(int i, int shuffle, Neighbours &out) const {
 	const float avoid2 = avoid_distance * avoid_distance;
 	int n = 0;
 	float align_x = 0, align_y = 0, center_x = 0, center_y = 0, avoid_x = 0, avoid_y = 0;
-	int ranges[64];
+	int ranges[128];
 
-	for (int r = 0; r <= reach; r++) {
+	if (!SHUFFLE) {
+		for (int r = 0; r <= reach; r++) {
+			int nr = 0;
+			auto add = [&](int c) {
+				if (start[c + 1] > start[c]) {
+					ranges[nr] = start[c];
+					ranges[nr + 1] = start[c + 1];
+					nr += 2;
+				}
+			};
+			if (r == 0) {
+				add(cx * rows + cy);
+			} else {
+				int x0 = cx - r, x1 = cx + r, y0 = cy - r, y1 = cy + r;
+				for (int gx = std::max(x0, 0); gx <= std::min(x1, sx); gx++) {
+					if (y0 >= 0) add(gx * rows + y0);
+					if (y1 <= sy) add(gx * rows + y1);
+				}
+				for (int gy = std::max(y0 + 1, 0); gy <= std::min(y1 - 1, sy); gy++) {
+					if (x0 >= 0) add(x0 * rows + gy);
+					if (x1 <= sx) add(x1 * rows + gy);
+				}
+			}
+
+			int pairs = nr / 2;
+			int salt = 0;
+			if (SHUFFLE) {
+				salt = (int)((((int64_t)i * 73856093) ^ ((int64_t)shuffle * 19349663) ^ ((int64_t)r * 83492791)) & 0x7fffffff);
+			}
+			for (int q = 0; q < pairs && n < max_flock; q++) {
+				int ri = SHUFFLE ? ((q + salt % std::max(pairs, 1)) % pairs) * 2 : q * 2;
+				int k0 = ranges[ri], k1 = ranges[ri + 1], len = k1 - k0;
+				int off = SHUFFLE ? (salt >> 3) % len : 0;
+				for (int kk = 0; kk < len; kk++) {
+					int k = k0 + kk + off;
+					if (SHUFFLE && k >= k1) k -= len;
+					int j = it[k];
+					if (j == i) continue;
+					float ox = PX[j], oy = PY[j];
+					float dx = ox - x, dy = oy - y;
+					float d2 = dx * dx + dy * dy;
+					if (d2 < view2) {
+						n++;
+						align_x += VX[j];
+						align_y += VY[j];
+						center_x += ox;
+						center_y += oy;
+						if (d2 < avoid2 && d2 > 0.0f) {
+							// push away, fading smoothly to nothing at the edge of personal space
+							float push = 1.0f / std::sqrt(d2) - 1.0f / avoid_distance;
+							avoid_x -= dx * push;
+							avoid_y -= dy * push;
+						}
+						if (n == max_flock) break;
+					}
+				}
+			}
+			if (n >= max_flock) break;
+		}
+	} else {
+		// Random sampling. Perception (alignment, cohesion) takes its sample from every cell in the
+		// view in a random order, so it is not biased toward the square cell the boid sits in.
+		const int r = reach;
 		int nr = 0;
-		auto add = [&](int c) {
-			if (start[c + 1] > start[c]) {
-				ranges[nr] = start[c];
-				ranges[nr + 1] = start[c + 1];
-				nr += 2;
-			}
-		};
-		if (r == 0) {
-			add(cx * rows + cy);
-		} else {
-			int x0 = cx - r, x1 = cx + r, y0 = cy - r, y1 = cy + r;
-			for (int gx = std::max(x0, 0); gx <= std::min(x1, sx); gx++) {
-				if (y0 >= 0) add(gx * rows + y0);
-				if (y1 <= sy) add(gx * rows + y1);
-			}
-			for (int gy = std::max(y0 + 1, 0); gy <= std::min(y1 - 1, sy); gy++) {
-				if (x0 >= 0) add(x0 * rows + gy);
-				if (x1 <= sx) add(x1 * rows + gy);
+		for (int gx = std::max(cx - r, 0); gx <= std::min(cx + r, sx); gx++) {
+			for (int gy = std::max(cy - r, 0); gy <= std::min(cy + r, sy); gy++) {
+				int c = gx * rows + gy;
+				if (start[c + 1] > start[c] && nr < 126) {
+					ranges[nr] = start[c];
+					ranges[nr + 1] = start[c + 1];
+					nr += 2;
+				}
 			}
 		}
-
 		int pairs = nr / 2;
-		int salt = 0;
-		if (SHUFFLE) {
-			salt = (int)((((int64_t)i * 73856093) ^ ((int64_t)shuffle * 19349663) ^ ((int64_t)r * 83492791)) & 0x7fffffff);
+		uint32_t rng = (uint32_t)(((int64_t)i * 73856093) ^ ((int64_t)shuffle * 19349663)) | 1u;
+		auto next = [&rng]() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; };
+		for (int q = pairs - 1; q > 0; q--) { // shuffle the cell order
+			int w = (int)(next() % (uint32_t)(q + 1));
+			std::swap(ranges[q * 2], ranges[w * 2]);
+			std::swap(ranges[q * 2 + 1], ranges[w * 2 + 1]);
 		}
 		for (int q = 0; q < pairs && n < max_flock; q++) {
-			int ri = SHUFFLE ? ((q + salt % std::max(pairs, 1)) % pairs) * 2 : q * 2;
-			int k0 = ranges[ri], k1 = ranges[ri + 1], len = k1 - k0;
-			int off = SHUFFLE ? (salt >> 3) % len : 0;
+			int k0 = ranges[q * 2], k1 = ranges[q * 2 + 1], len = k1 - k0;
+			int off = (int)(next() % (uint32_t)len);
 			for (int kk = 0; kk < len; kk++) {
 				int k = k0 + kk + off;
-				if (SHUFFLE && k >= k1) k -= len;
+				if (k >= k1) k -= len;
 				int j = it[k];
 				if (j == i) continue;
-				float ox = PX[j], oy = PY[j];
-				float dx = ox - x, dy = oy - y;
-				float d2 = dx * dx + dy * dy;
-				if (d2 < view2) {
+				float dx = PX[j] - x, dy = PY[j] - y;
+				if (dx * dx + dy * dy < view2) {
 					n++;
 					align_x += VX[j];
 					align_y += VY[j];
-					center_x += ox;
-					center_y += oy;
-					if (d2 < avoid2 && d2 > 0.0f) {
-						// push away, fading smoothly to nothing at the edge of personal space
-						float push = 1.0f / std::sqrt(d2) - 1.0f / avoid_distance;
-						avoid_x -= dx * push;
-						avoid_y -= dy * push;
-					}
+					center_x += PX[j];
+					center_y += PY[j];
 					if (n == max_flock) break;
 				}
 			}
 		}
-		if (n >= max_flock) break;
+		// Separation looks at everyone inside personal space, whatever the perception cap is
+		// (up to SEP_CAP of them, so a very dense crowd stays cheap).
+		const int ra = (int)std::ceil(avoid_distance / cell_size);
+		int close = 0, looked = 0;
+		for (int gx = std::max(cx - ra, 0); gx <= std::min(cx + ra, sx) && close < SEP_CAP && looked < SEP_LOOK; gx++) {
+			for (int gy = std::max(cy - ra, 0); gy <= std::min(cy + ra, sy) && close < SEP_CAP && looked < SEP_LOOK; gy++) {
+				int c = gx * rows + gy;
+				for (int k = start[c]; k < start[c + 1] && close < SEP_CAP && looked < SEP_LOOK; k++) {
+					looked++;
+					int j = it[k];
+					if (j == i) continue;
+					float dx = PX[j] - x, dy = PY[j] - y;
+					float d2 = dx * dx + dy * dy;
+					if (d2 < avoid2 && d2 > 0.0f) {
+						float push = 1.0f / std::sqrt(d2) - 1.0f / avoid_distance;
+						avoid_x -= dx * push;
+						avoid_y -= dy * push;
+						close++;
+					}
+				}
+			}
+		}
 	}
 
 	auto unit = [](float ax, float ay, float &ox, float &oy) {

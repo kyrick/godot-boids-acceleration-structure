@@ -52,6 +52,8 @@ private:
 	static constexpr int BODY_STRIDE = 12;
 	static constexpr float MIN_CELL = 16.0f;
 	static constexpr float SCREEN_AVOID_FORCE = 10.0f; // push at the very edge; ramps up across WALL_MARGIN
+	static constexpr int SEP_CAP = 32;  // most close boids counted for separation (random-sampling mode) ...
+	static constexpr int SEP_LOOK = 400; // ... and most candidates examined while looking for them
 	static constexpr float WALL_MARGIN = 110.0f;
 	static constexpr float ARROW_OFFSET = 1.61354f;
 	static constexpr float ARROW_SCALE = 0.4f;
