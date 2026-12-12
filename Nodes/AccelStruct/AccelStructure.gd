@@ -66,23 +66,40 @@ func configure(unscaled_size: Vector2, view_distance: float, px: PackedFloat32Ar
 
 ## Bucket every body into its cell from the current positions.
 func rebuild() -> void:
-	_cell_start.fill(0)
-	for i in _count:
-		var cx := clampi(int(floorf(_px[i] / cell_size)), 0, _sx)
-		var cy := clampi(int(floorf(_py[i] / cell_size)), 0, _sy)
-		var cell := cx * _rows + cy
+	compute_cells(0, _count)
+	bucket()
+
+
+## First half of rebuild(): work out which cell bodies [first, last) are in. Each
+## body only writes its own slots, so ranges can be computed on different threads.
+func compute_cells(first: int, last: int) -> void:
+	var px := _px
+	var py := _py
+	for i in range(first, last):
+		var cx := clampi(int(floorf(px[i] / cell_size)), 0, _sx)
+		var cy := clampi(int(floorf(py[i] / cell_size)), 0, _sy)
 		_cell_x[i] = cx
 		_cell_y[i] = cy
-		_cell_of[i] = cell
-		_cell_start[cell + 1] += 1
+		_cell_of[i] = cx * _rows + cy
 
-	for c in _cell_start.size() - 1:
-		_cell_start[c + 1] += _cell_start[c]
 
-	var cursor := _cell_start.duplicate()
+## Second half of rebuild(), after compute_cells() covered every body: counting sort
+## of the bodies into _items, grouped by cell.
+func bucket() -> void:
+	_cell_start.fill(0)
+	var cell_of := _cell_of
+	var start := _cell_start
 	for i in _count:
-		var cell := _cell_of[i]
-		_items[cursor[cell]] = i
+		start[cell_of[i] + 1] += 1
+
+	for c in start.size() - 1:
+		start[c + 1] += start[c]
+
+	var cursor := start.duplicate()
+	var items := _items
+	for i in _count:
+		var cell := cell_of[i]
+		items[cursor[cell]] = i
 		cursor[cell] += 1
 
 
@@ -105,49 +122,9 @@ func query(i: int, view_distance: float, avoid_distance: float, max_count: int, 
 	var cx := _cell_x[i]
 	var cy := _cell_y[i]
 
-	# List the item ranges of the cells to search, nearest ring first.
-	# Ring r is every cell r steps away (Chebyshev distance).
 	var start := _cell_start
 	var rows := _rows
-	var nr := 0
-	var c := cx * rows + cy
-	if start[c + 1] > start[c]:
-		ranges[0] = start[c]
-		ranges[1] = start[c + 1]
-		nr = 2
 	var reach := ceili(view_distance / cell_size)
-	for r in range(1, reach + 1):
-		var x0 := cx - r
-		var x1 := cx + r
-		var y0 := cy - r
-		var y1 := cy + r
-		for gx in range(maxi(x0, 0), mini(x1, _sx) + 1):
-			if y0 >= 0:
-				c = gx * rows + y0
-				if start[c + 1] > start[c]:
-					ranges[nr] = start[c]
-					ranges[nr + 1] = start[c + 1]
-					nr += 2
-			if y1 <= _sy:
-				c = gx * rows + y1
-				if start[c + 1] > start[c]:
-					ranges[nr] = start[c]
-					ranges[nr + 1] = start[c + 1]
-					nr += 2
-		for gy in range(maxi(y0 + 1, 0), mini(y1 - 1, _sy) + 1):
-			if x0 >= 0:
-				c = x0 * rows + gy
-				if start[c + 1] > start[c]:
-					ranges[nr] = start[c]
-					ranges[nr + 1] = start[c + 1]
-					nr += 2
-			if x1 <= _sx:
-				c = x1 * rows + gy
-				if start[c + 1] > start[c]:
-					ranges[nr] = start[c]
-					ranges[nr + 1] = start[c + 1]
-					nr += 2
-
 	var view2 := view_distance * view_distance
 	var avoid2 := avoid_distance * avoid_distance
 	var n := 0
@@ -157,40 +134,104 @@ func query(i: int, view_distance: float, avoid_distance: float, max_count: int, 
 	var center_y := 0.0
 	var avoid_x := 0.0
 	var avoid_y := 0.0
-	var ri := 0
-	while ri < nr and n < max_count:
-		for k in range(ranges[ri], ranges[ri + 1]):
-			if n == max_count:
-				break
-			var j := items[k]
-			if j == i:
-				continue
-			var ox := px[j]
-			var oy := py[j]
-			var dx := ox - x
-			var dy := oy - y
-			var d2 := dx * dx + dy * dy
-			if d2 < view2:
-				n += 1
-				align_x += vx[j]
-				align_y += vy[j]
-				center_x += ox
-				center_y += oy
-				if d2 < avoid2:
-					avoid_x -= dx
-					avoid_y -= dy
-		ri += 2
 
-	var cohesion := Vector2.ZERO
-	var alignment := Vector2.ZERO
+	# Ring r is every cell r steps away (Chebyshev distance), searched nearest ring
+	# first. Each ring's item ranges are listed only once the closer rings turned out
+	# not to fill the neighbour cap, which in a dense flock is almost always ring 0-1.
+	for r in range(0, reach + 1):
+		var nr := 0
+		var c := cx * rows + cy
+		if r == 0:
+			if start[c + 1] > start[c]:
+				ranges[0] = start[c]
+				ranges[1] = start[c + 1]
+				nr = 2
+		else:
+			var x0 := cx - r
+			var x1 := cx + r
+			var y0 := cy - r
+			var y1 := cy + r
+			for gx in range(maxi(x0, 0), mini(x1, _sx) + 1):
+				if y0 >= 0:
+					c = gx * rows + y0
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+				if y1 <= _sy:
+					c = gx * rows + y1
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+			for gy in range(maxi(y0 + 1, 0), mini(y1 - 1, _sy) + 1):
+				if x0 >= 0:
+					c = x0 * rows + gy
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+				if x1 <= _sx:
+					c = x1 * rows + gy
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+
+		var ri := 0
+		while ri < nr and n < max_count:
+			for k in range(ranges[ri], ranges[ri + 1]):
+				var j := items[k]
+				if j == i:
+					continue
+				var ox := px[j]
+				var oy := py[j]
+				var dx := ox - x
+				var dy := oy - y
+				var d2 := dx * dx + dy * dy
+				if d2 < view2:
+					n += 1
+					align_x += vx[j]
+					align_y += vy[j]
+					center_x += ox
+					center_y += oy
+					if d2 < avoid2:
+						avoid_x -= dx
+						avoid_y -= dy
+					if n == max_count:
+						break
+			ri += 2
+		if n >= max_count:
+			break
+
+	# unit vectors (zero when there is nothing to point at)
+	var al := align_x * align_x + align_y * align_y
+	if n > 0 and al > 0.0:
+		al = sqrt(al)
+		out[2] = align_x / al
+		out[3] = align_y / al
+	else:
+		out[2] = 0.0
+		out[3] = 0.0
+	var co_x := 0.0
+	var co_y := 0.0
 	if n > 0:
-		alignment = Vector2(align_x, align_y).normalized()
-		cohesion = (Vector2(center_x, center_y) / n - Vector2(x, y)).normalized()
-	var separation := Vector2(avoid_x, avoid_y).normalized()
-	out[0] = cohesion.x
-	out[1] = cohesion.y
-	out[2] = alignment.x
-	out[3] = alignment.y
-	out[4] = separation.x
-	out[5] = separation.y
+		co_x = center_x / n - x
+		co_y = center_y / n - y
+	var co := co_x * co_x + co_y * co_y
+	if co > 0.0:
+		co = sqrt(co)
+		out[0] = co_x / co
+		out[1] = co_y / co
+	else:
+		out[0] = 0.0
+		out[1] = 0.0
+	var se := avoid_x * avoid_x + avoid_y * avoid_y
+	if se > 0.0:
+		se = sqrt(se)
+		out[4] = avoid_x / se
+		out[5] = avoid_y / se
+	else:
+		out[4] = 0.0
+		out[5] = 0.0
 	return n

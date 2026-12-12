@@ -24,6 +24,8 @@ const STARLING_GLOW_SCALE := 0.192159
 const BODY_STRIDE := 12  # 2D transform (8 floats) + color (4 floats)
 const SCREEN_AVOID_FORCE := 10.0
 ## Boids per worker-thread task. Small enough to balance crowded and empty areas.
+## Moving a boid is so cheap that below this many boids, handing it to threads costs more than it saves.
+const PARALLEL_MOVE_MIN := 2000
 const CHUNK_SIZE := 64
 
 @export var style: Style = Style.CROW
@@ -150,24 +152,15 @@ func step(delta: float) -> void:
 	if count == 0:
 		return
 
-	for i in count:
-		px[i] += vx[i] * delta
-		py[i] += vy[i] * delta
-		if not stay_on_screen:
-			px[i] = wrapf(px[i], 0, screen_size.x)
-			py[i] = wrapf(py[i], 0, screen_size.y)
-
 	accel.configure(screen_size, view_distance, px, py, vx, vy)
-	accel.rebuild()
-
 	_delta = delta
 	var chunks := ceili(float(count) / CHUNK_SIZE)
-	if threaded and chunks > 1:
-		var task := WorkerThreadPool.add_group_task(_steer_chunk, chunks, -1, true, "boid steering")
-		WorkerThreadPool.wait_for_group_task_completion(task)
-	else:
-		for chunk in chunks:
-			_steer_chunk(chunk)
+	var parallel := threaded and chunks > 1
+
+	# move everyone and find their grid cells, then bucket them (serial), then steer
+	_run(_move_chunk, chunks, parallel and count >= PARALLEL_MOVE_MIN, "boid movement")
+	accel.bucket()
+	_run(_steer_chunk, chunks, parallel, "boid steering")
 
 	# the new velocities become the current ones
 	var swap_x := vx
@@ -178,6 +171,31 @@ func step(delta: float) -> void:
 	_next_vy = swap_y
 
 	_publish_visuals()
+
+
+# Run `work` for chunks 0..chunks-1, spread over the worker threads (the frame waits for all of them).
+func _run(work: Callable, chunks: int, parallel: bool, description: String) -> void:
+	if parallel:
+		var task := WorkerThreadPool.add_group_task(work, chunks, -1, true, description)
+		WorkerThreadPool.wait_for_group_task_completion(task)
+	else:
+		for chunk in chunks:
+			work.call(chunk)
+
+
+# Move boids [chunk * CHUNK_SIZE, ...) by their velocity and note which grid cell they are in.
+func _move_chunk(chunk: int) -> void:
+	var first := chunk * CHUNK_SIZE
+	var last := mini(first + CHUNK_SIZE, count)
+	var delta := _delta
+	var wrap := not stay_on_screen
+	for i in range(first, last):
+		px[i] += vx[i] * delta
+		py[i] += vy[i] * delta
+		if wrap:
+			px[i] = wrapf(px[i], 0, screen_size.x)
+			py[i] = wrapf(py[i], 0, screen_size.y)
+	accel.compute_cells(first, last)
 
 
 # Steer boids [chunk * CHUNK_SIZE, ...) and update their drawing data. Only reads

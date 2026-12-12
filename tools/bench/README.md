@@ -5,7 +5,7 @@ Run from the project root (`godot` = the 4.8 binary).
 | What | Command |
 |---|---|
 | Frame time of the real scene (vsync off, 1920x1080), N boids. Add `starling` for the other look | `godot --path . res://tools/bench/bench.tscn -- 3000` |
-| Where the time goes: grid rebuild, neighbour queries, drawing | `godot --path . res://tools/bench/phases.tscn -- 3000` |
+| Where the time goes in `step()`: move, grid bucketing, steering (threaded and single thread), publish | `godot --path . res://tools/bench/phases.tscn -- 3000` |
 | Grid finds exactly the boids a brute-force search would (7 configs, incl. off-screen boids and the flock-size cap) | `godot --headless --path . -s res://tools/bench/exact.gd` |
 | Threaded and single-thread runs give bit-identical results | `godot --headless --path . res://tools/bench/determinism.tscn` |
 
