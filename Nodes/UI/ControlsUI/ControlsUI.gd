@@ -27,6 +27,7 @@ const SECTIONS := [
 	["Movement", [
 		["min_speed", "Min speed", 0.0, 500.0, 1.0, 90.0, "Boids slower than this are sped up"],
 		["max_speed", "Max speed", 0.0, 500.0, 1.0, 100.0, "Top speed in pixels per second"],
+		["smoothing", "Smoothness", 0.0, 0.98, 0.01, 0.92, "Steering inertia: higher turns ease in and out instead of snapping"],
 		["target_force", "Flag attraction", 0.0, 10.0, 0.1, 2.0, "How strongly boids are pulled toward placed flags"],
 	]],
 	["Perception", [

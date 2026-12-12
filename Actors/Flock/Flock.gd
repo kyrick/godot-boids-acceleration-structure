@@ -90,6 +90,8 @@ var view_distance := 50.0
 var avoid_distance := 15.0
 var max_flock_size := 15
 var stay_on_screen := true
+## Steering inertia 0..1: how much of last frame's steering carries over, so turns ease in and out.
+var smoothing := 0.92
 
 # per-boid data
 var count := 0
@@ -97,6 +99,8 @@ var px := PackedFloat32Array()
 var py := PackedFloat32Array()
 var vx := PackedFloat32Array()
 var vy := PackedFloat32Array()
+var sax := PackedFloat32Array()  # each boid's smoothed steering, carried between frames
+var say := PackedFloat32Array()
 var _next_vx := PackedFloat32Array()  # velocities being computed this frame
 var _next_vy := PackedFloat32Array()
 var highlight := PackedFloat32Array()
@@ -382,6 +386,10 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 	vy.resize(n)
 	_next_vx.resize(n)
 	_next_vy.resize(n)
+	sax.resize(n)
+	say.resize(n)
+	sax.fill(0.0)
+	say.fill(0.0)
 	highlight.resize(n)
 	flock_size.resize(n)
 	hue_x.resize(n)
@@ -545,6 +553,11 @@ func _steer_chunk(chunk: int) -> void:
 				target_dirs += pos.direction_to(target)
 			acceleration += target_dirs / targets.size() * target_force
 
+		# ease toward the new steering instead of snapping to it
+		acceleration = acceleration + (Vector2(sax[i], say[i]) - acceleration) * smoothing
+		sax[i] = acceleration.x
+		say[i] = acceleration.y
+
 		var velocity := (Vector2(vx[i], vy[i]) + acceleration).limit_length(max_speed)
 		if velocity.length() <= min_speed:
 			velocity = (velocity * min_speed).limit_length(max_speed)
@@ -567,7 +580,7 @@ func _publish_visuals() -> void:
 
 func _push_native_params() -> void:
 	_sim.set_params(max_speed, min_speed, target_force, cohesion, alignment, separation,
-			view_distance, avoid_distance, max_flock_size, stay_on_screen, random_sampling, threaded)
+			view_distance, avoid_distance, max_flock_size, stay_on_screen, random_sampling, threaded, smoothing)
 
 
 ## True when the native extension is running the simulation.
@@ -775,6 +788,10 @@ func set_values(params: Dictionary) -> void:
 
 func set_max_speed(value: float) -> void:
 	max_speed = value
+
+
+func set_smoothing(value: float) -> void:
+	smoothing = value
 
 
 func set_min_speed(value: float) -> void:

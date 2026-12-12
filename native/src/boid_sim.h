@@ -24,7 +24,7 @@ public:
 	void spawn(int64_t n, Vector2 screen, int64_t seed);
 	void set_params(double max_speed, double min_speed, double target_force, double cohesion, double alignment,
 			double separation, double view_distance, double avoid_distance, int64_t max_flock_size,
-			bool stay_on_screen, bool random_sampling, bool threaded);
+			bool stay_on_screen, bool random_sampling, bool threaded, double smoothing);
 	void set_look(int64_t look, bool glow_on, double blob_size);
 	void set_targets(const PackedVector2Array &targets);
 	void step(double delta);
@@ -74,6 +74,7 @@ private:
 	};
 
 	// parameters
+	float smoothing = 0.0f;
 	float max_speed = 100, min_speed = 80, target_force = 2, cohesion = 2, alignment = 3, separation = 5;
 	float view_distance = 50, avoid_distance = 15;
 	int max_flock = 15;
@@ -86,7 +87,7 @@ private:
 	// boids
 	int count = 0;
 	Vector2 screen;
-	std::vector<float> px, py, vx, vy, nvx, nvy, highlight, hue_x, hue_y;
+	std::vector<float> px, py, vx, vy, nvx, nvy, sax, say, highlight, hue_x, hue_y;
 	std::vector<int> flock_size;
 	float delta = 0;
 	int frame = 0;

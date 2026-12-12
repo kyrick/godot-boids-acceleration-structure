@@ -21,7 +21,7 @@ BoidSim::BoidSim() {
 
 void BoidSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("spawn", "n", "screen", "seed"), &BoidSim::spawn);
-	ClassDB::bind_method(D_METHOD("set_params", "max_speed", "min_speed", "target_force", "cohesion", "alignment", "separation", "view_distance", "avoid_distance", "max_flock_size", "stay_on_screen", "random_sampling", "threaded"), &BoidSim::set_params);
+	ClassDB::bind_method(D_METHOD("set_params", "max_speed", "min_speed", "target_force", "cohesion", "alignment", "separation", "view_distance", "avoid_distance", "max_flock_size", "stay_on_screen", "random_sampling", "threaded", "smoothing"), &BoidSim::set_params, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("set_look", "look", "glow_on", "blob_size"), &BoidSim::set_look, DEFVAL(16.0));
 	ClassDB::bind_method(D_METHOD("set_targets", "targets"), &BoidSim::set_targets);
 	ClassDB::bind_method(D_METHOD("step", "delta"), &BoidSim::step);
@@ -44,7 +44,7 @@ void BoidSim::spawn(int64_t n, Vector2 p_screen, int64_t seed) {
 	screen = p_screen;
 	std::mt19937_64 rng((uint64_t)seed);
 	std::uniform_real_distribution<float> u01(0.0f, 1.0f);
-	for (auto *v : { &px, &py, &vx, &vy, &nvx, &nvy, &highlight, &hue_x, &hue_y }) {
+	for (auto *v : { &px, &py, &vx, &vy, &nvx, &nvy, &sax, &say, &highlight, &hue_x, &hue_y }) {
 		v->assign(count, 0.0f);
 	}
 	flock_size.assign(count, 0);
@@ -72,7 +72,8 @@ void BoidSim::spawn(int64_t n, Vector2 p_screen, int64_t seed) {
 
 void BoidSim::set_params(double p_max_speed, double p_min_speed, double p_target_force, double p_cohesion, double p_alignment,
 		double p_separation, double p_view_distance, double p_avoid_distance, int64_t p_max_flock_size,
-		bool p_stay_on_screen, bool p_random_sampling, bool p_threaded) {
+		bool p_stay_on_screen, bool p_random_sampling, bool p_threaded, double p_smoothing) {
+	smoothing = (float)p_smoothing;
 	max_speed = p_max_speed;
 	min_speed = p_min_speed;
 	target_force = p_target_force;
@@ -101,7 +102,7 @@ void BoidSim::set_state(const PackedVector2Array &pos, const PackedVector2Array 
 	int n = (int)std::min(pos.size(), vel.size());
 	if (n != count) {
 		count = n;
-		for (auto *v : { &px, &py, &vx, &vy, &nvx, &nvy, &highlight, &hue_x, &hue_y }) {
+		for (auto *v : { &px, &py, &vx, &vy, &nvx, &nvy, &sax, &say, &highlight, &hue_x, &hue_y }) {
 			v->assign(count, 0.0f);
 		}
 		flock_size.assign(count, 0);
@@ -411,6 +412,11 @@ void BoidSim::steer_chunk(int chunk) {
 			ax += tx / targets.size() * target_force;
 			ay += ty / targets.size() * target_force;
 		}
+
+		ax += (sax[i] - ax) * smoothing;
+		ay += (say[i] - ay) * smoothing;
+		sax[i] = ax;
+		say[i] = ay;
 
 		float ux = vx[i] + ax, uy = vy[i] + ay;
 		float len = std::sqrt(ux * ux + uy * uy);
