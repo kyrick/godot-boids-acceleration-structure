@@ -37,7 +37,8 @@ const SECTIONS := [
 ]
 
 const MIN_BOIDS := 100
-const MAX_BOIDS := 20000
+## The GDScript simulation tops out around 20k boids; the native one (native/) goes far past that.
+var MAX_BOIDS := 300000 if ClassDB.class_exists(&"BoidSim") else 20000
 
 ## The level this panel controls (set by RandomSpawn).
 var sim: Node
@@ -175,6 +176,7 @@ func _build_row(parent: Container, def: Array) -> void:
 
 func _build_count_row(parent: Container) -> void:
 	_count_slider = _make_slider(MIN_BOIDS, MAX_BOIDS, 100.0, 1000.0)
+	_count_slider.exp_edit = true  # logarithmic, so 1,000 and 100,000 are both easy to hit
 	_count_field = _make_field()
 	_label_row(parent, "Boids", "How many boids to simulate", _count_field)
 	parent.add_child(_count_slider)
