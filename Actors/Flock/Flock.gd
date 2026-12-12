@@ -5,7 +5,7 @@ extends Node2D
 ##
 ## The sliders drive it through the "boids" group (set_cohesion(), ...).
 
-enum Style { CROW, STARLING }
+enum Style { CROW, STARLING, NEON }
 
 const AccelStruct = preload("res://Nodes/AccelStruct/AccelStructure.gd")
 const ARROW: Texture2D = preload("res://Actors/Crow/sprites/arrow3.png")
@@ -20,6 +20,18 @@ const ARROW_SCALE := 0.4
 const CROW_GLOW_SCALE := 0.15
 const CROW_GLOW_COLOR := Color(0, 0.490196, 0, 0.0117647)
 const STARLING_GLOW_SCALE := 0.192159
+
+# NEON look: each boid is a comet (a streak that stretches with speed) over a soft
+# halo, both drawn additively, so crowds add up to bright, blooming cores. The colour
+# follows how crowded the boid's surroundings are.
+const NEON_TAIL_BASE := 10.0   # streak length in pixels at rest ...
+const NEON_TAIL_PER_SPEED := 0.22  # ... plus this much per unit of speed
+const NEON_WIDTH := 7.0
+const NEON_HALO_SIZE := 44.0
+const COMET_SIZE := Vector2i(64, 16)
+const HALO_SIZE := 64
+const PALETTE_HEADINGS := 64
+const PALETTE_CROWD_STEPS := 32
 
 const BODY_STRIDE := 12  # 2D transform (8 floats) + color (4 floats)
 const SCREEN_AVOID_FORCE := 10.0
@@ -68,12 +80,17 @@ var _frame := 0
 ## Pick a varied sample of the neighbours when there are more than max_flock_size,
 ## instead of always the same ones. Off keeps the fixed, nearest-cells-first order.
 var random_sampling := false
+var _palette := PackedColorArray()  # (heading, crowding) -> neon colour
+var _env: WorldEnvironment
+static var _comet_texture: Texture2D
+static var _halo_texture: Texture2D
 var _glow_on := false  # copy of _glow.visible that worker threads may read
 
 
 func _ready() -> void:
 	add_to_group("boids")
 	randomize()
+	_build_palette()
 	_build_layers()
 
 
@@ -84,12 +101,18 @@ func _build_layers() -> void:
 		if layer != null:
 			remove_child(layer)
 			layer.queue_free()
-	_glow = _make_layer(CROW_CIRCLE if style == Style.CROW else STARLING_CIRCLE, style == Style.STARLING)
-	_body = _make_layer(ARROW, true)
-	_glow_on = style == Style.CROW
+	if style == Style.NEON:
+		_glow = _make_layer(_get_halo_texture(), true, true)
+		_body = _make_layer(_get_comet_texture(), true, true)
+		_glow_on = true
+	else:
+		_glow = _make_layer(CROW_CIRCLE if style == Style.CROW else STARLING_CIRCLE, style == Style.STARLING, false)
+		_body = _make_layer(ARROW, true, false)
+		_glow_on = style == Style.CROW
 	_glow.visible = _glow_on
 	if style == Style.CROW:
 		_glow.modulate = CROW_GLOW_COLOR
+	_set_bloom(style == Style.NEON)
 	add_child(_glow)
 	add_child(_body)
 
@@ -101,10 +124,10 @@ func _resize_layers() -> void:
 	_glow.multimesh.instance_count = 0
 	_glow.multimesh.instance_count = count
 	_body_buf.resize(count * BODY_STRIDE)
-	_glow_buf.resize(count * (BODY_STRIDE if style == Style.STARLING else 8))
+	_glow_buf.resize(count * (8 if style == Style.CROW else BODY_STRIDE))
 
 
-func _make_layer(texture: Texture2D, use_colors: bool) -> MultiMeshInstance2D:
+func _make_layer(texture: Texture2D, use_colors: bool, additive: bool) -> MultiMeshInstance2D:
 	var quad := QuadMesh.new()
 	quad.size = texture.get_size()
 	var mm := MultiMesh.new()
@@ -114,7 +137,78 @@ func _make_layer(texture: Texture2D, use_colors: bool) -> MultiMeshInstance2D:
 	var layer := MultiMeshInstance2D.new()
 	layer.multimesh = mm
 	layer.texture = texture
+	if additive:
+		var material := CanvasItemMaterial.new()
+		material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		layer.material = material
 	return layer
+
+
+# HDR 2D plus a glow environment, so the bright neon cores bloom. Only while the NEON look is on.
+func _set_bloom(on: bool) -> void:
+	get_viewport().use_hdr_2d = on
+	if on and _env == null:
+		var environment := Environment.new()
+		environment.background_mode = Environment.BG_CANVAS
+		environment.glow_enabled = true
+		environment.glow_intensity = 0.6
+		environment.glow_strength = 1.0
+		environment.glow_bloom = 0.0
+		environment.glow_hdr_threshold = 0.9
+		environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+		_env = WorldEnvironment.new()
+		_env.environment = environment
+		add_child(_env)
+	elif not on and _env != null:
+		remove_child(_env)
+		_env.queue_free()
+		_env = null
+
+
+# A streak that is bright and round at its head (+x) and fades away behind it.
+static func _get_comet_texture() -> Texture2D:
+	if _comet_texture == null:
+		var image := Image.create(COMET_SIZE.x, COMET_SIZE.y, false, Image.FORMAT_RGBA8)
+		for px_ in COMET_SIZE.x:
+			var along := (px_ + 0.5) / COMET_SIZE.x
+			for py_ in COMET_SIZE.y:
+				var across := ((py_ + 0.5) / COMET_SIZE.y - 0.5) * 2.0
+				var width_falloff := pow(maxf(1.0 - across * across, 0.0), 2.0)
+				var head := 1.0 if along < 0.88 else maxf(1.0 - pow((along - 0.88) / 0.12, 2.0), 0.0)
+				var a := pow(along, 2.2) * width_falloff * head
+				image.set_pixel(px_, py_, Color(1, 1, 1, a))
+		_comet_texture = ImageTexture.create_from_image(image)
+	return _comet_texture
+
+
+# A soft round blob that fades smoothly to nothing at its edge.
+static func _get_halo_texture() -> Texture2D:
+	if _halo_texture == null:
+		var image := Image.create(HALO_SIZE, HALO_SIZE, false, Image.FORMAT_RGBA8)
+		for px_ in HALO_SIZE:
+			for py_ in HALO_SIZE:
+				var dx := ((px_ + 0.5) / HALO_SIZE - 0.5) * 2.0
+				var dy := ((py_ + 0.5) / HALO_SIZE - 0.5) * 2.0
+				var a := pow(maxf(1.0 - (dx * dx + dy * dy), 0.0), 2.0)
+				image.set_pixel(px_, py_, Color(1, 1, 1, a))
+		_halo_texture = ImageTexture.create_from_image(image)
+	return _halo_texture
+
+
+# Neon colours: the hue follows the heading (a sweep from cyan through blue to pink, so
+# turning flocks visibly change colour) and the brightness follows how crowded the boid's
+# surroundings are (loners are dim, flocks glow). Values above 1 are intentional (HDR):
+# they are what makes the bloom. Index: heading_step * PALETTE_CROWD_STEPS + crowd_step.
+func _build_palette() -> void:
+	_palette.resize(PALETTE_HEADINGS * PALETTE_CROWD_STEPS)
+	for hd in PALETTE_HEADINGS:
+		var angle := (hd + 0.5) / PALETTE_HEADINGS * TAU
+		var hue := 0.52 + 0.43 * (0.5 + 0.5 * cos(angle - 0.8))
+		for cs in PALETTE_CROWD_STEPS:
+			var crowd := cs / float(PALETTE_CROWD_STEPS - 1)
+			var c := Color.from_hsv(hue, 0.85 - 0.25 * crowd, 0.35 + 0.65 * crowd)
+			var boost := 0.8 + 0.7 * crowd
+			_palette[hd * PALETTE_CROWD_STEPS + cs] = Color(c.r * boost, c.g * boost, c.b * boost, 1.0)
 
 
 ## Replace the flock with `n` boids at random positions heading in random directions.
@@ -271,6 +365,8 @@ func _publish_visuals() -> void:
 # using the velocities computed this frame (_next_vx) and the highlight fade.
 func _draw_range(first: int, last: int) -> void:
 	var starling := style == Style.STARLING
+	var neon := style == Style.NEON
+	var palette := _palette
 	var draw_glow := _glow_on
 	var body := _body_buf
 	var glow := _glow_buf
@@ -296,6 +392,43 @@ func _draw_range(first: int, last: int) -> void:
 		elif h > 0:
 			h -= 0.01
 		highlight[i] = h
+
+		if neon:
+			var speed := sqrt(hx * hx + hy * hy)
+			var crowd := clampf(h, 0.0, 1.0)
+			var tint := palette[int((heading + PI) / TAU * (PALETTE_HEADINGS - 0.001)) * PALETTE_CROWD_STEPS + int(crowd * (PALETTE_CROWD_STEPS - 0.001))]
+			var length := NEON_TAIL_BASE + speed * NEON_TAIL_PER_SPEED
+			var tail_x := length / COMET_SIZE.x
+			var tail_y := NEON_WIDTH / COMET_SIZE.y
+			var nb := i * BODY_STRIDE
+			body[nb] = c * tail_x
+			body[nb + 1] = -s * tail_y
+			body[nb + 2] = 0.0
+			body[nb + 3] = x - c * length * 0.4
+			body[nb + 4] = s * tail_x
+			body[nb + 5] = c * tail_y
+			body[nb + 6] = 0.0
+			body[nb + 7] = y - s * length * 0.4
+			body[nb + 8] = tint.r
+			body[nb + 9] = tint.g
+			body[nb + 10] = tint.b
+			body[nb + 11] = 1.0
+			if draw_glow:
+				var halo := NEON_HALO_SIZE / HALO_SIZE
+				glow[nb] = halo
+				glow[nb + 1] = 0.0
+				glow[nb + 2] = 0.0
+				glow[nb + 3] = x
+				glow[nb + 4] = 0.0
+				glow[nb + 5] = halo
+				glow[nb + 6] = 0.0
+				glow[nb + 7] = y
+				var halo_alpha := 0.012 + 0.03 * crowd
+				glow[nb + 8] = tint.r
+				glow[nb + 9] = tint.g
+				glow[nb + 10] = tint.b
+				glow[nb + 11] = halo_alpha
+			continue
 
 		var color: Color
 		if starling:

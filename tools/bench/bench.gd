@@ -1,5 +1,5 @@
 extends Node
-# usage: godot --path . res://tools/bench/bench.tscn -- <boids> [starling]
+# usage: godot --path . res://tools/bench/bench.tscn -- <boids> [starling|neon]
 var main
 var frames: Array[float] = []
 var proc: Array[float] = []
@@ -20,6 +20,8 @@ func _ready():
 	if args.size() > 0: main.starting_boids = int(args[0])
 	if args.size() > 1 and args[1] == "starling":
 		main.get_node("Boids").style = 1
+	elif args.size() > 1 and args[1] == "neon":
+		main.get_node("Boids").style = 2
 	add_child(main)
 func _process(d):
 	if main == null: return
