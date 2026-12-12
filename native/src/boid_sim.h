@@ -60,7 +60,7 @@ private:
 	static constexpr float NEON_HALO_SIZE = 44.0f;
 	static constexpr float COMET_W = 64.0f, COMET_H = 16.0f, HALO_TEX = 64.0f;
 	static constexpr float WAKE_SIZE = 18.0f;
-	static constexpr float WAKE_AMP = 0.0012f;
+	static constexpr float WAKE_AMP = 0.0036f;
 	static constexpr float COLOUR_MIX_RATE = 4.0f;
 	static constexpr float COLOUR_JITTER = 0.03f;
 	static constexpr float COLOUR_LONER_JITTER = 0.18f;

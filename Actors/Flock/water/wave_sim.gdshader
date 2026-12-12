@@ -5,8 +5,8 @@ render_mode blend_disabled;
 // the viewport's own previous contents come back in as `prev`.
 // Channel R is the water height now, G the height one step ago.
 uniform sampler2D prev : hint_screen_texture, filter_nearest, repeat_disable;
-uniform float c2 = 0.3;         // (wave speed)^2 in cells per step; must stay below 0.5
-uniform float damping = 0.985;
+uniform float c2 = 0.4;         // (wave speed)^2 in cells per step; must stay below 0.5
+uniform float damping = 0.94;
 
 void fragment() {
 	vec2 px = SCREEN_PIXEL_SIZE;

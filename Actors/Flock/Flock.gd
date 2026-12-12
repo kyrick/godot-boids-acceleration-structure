@@ -45,7 +45,7 @@ const PALETTE_CROWD_STEPS := 32
 const WATER_SIM_SCALE := 0.5       # wave grid resolution relative to the screen
 const WATER_STEP := 1.0 / 60.0
 const WAKE_SIZE := 18.0            # pixels
-const WAKE_AMP := 0.0012            # height each boid adds per wave step
+const WAKE_AMP := 0.0036            # height each boid adds per wave step
 const WAVE_SIM_SHADER: Shader = preload("res://Actors/Flock/water/wave_sim.gdshader")
 const WATER_SURFACE_SHADER: Shader = preload("res://Actors/Flock/water/water_surface.gdshader")
 

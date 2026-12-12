@@ -6,7 +6,7 @@ shader_type canvas_item;
 uniform sampler2D wave : filter_linear, repeat_disable;
 uniform vec2 wave_texel = vec2(0.001, 0.002);
 uniform float aspect = 1.7778;
-uniform float height_scale = 22.0;
+uniform float height_scale = 12.0;
 uniform vec3 deep_color : source_color = vec3(0.004, 0.03, 0.08);
 uniform vec3 shallow_color : source_color = vec3(0.02, 0.2, 0.32);
 uniform vec3 light_dir = vec3(-0.45, -0.55, 0.7);
