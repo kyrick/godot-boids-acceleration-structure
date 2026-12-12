@@ -19,13 +19,13 @@ class BoidSim : public RefCounted {
 	GDCLASS(BoidSim, RefCounted)
 
 public:
-	enum Look { LOOK_CROW = 0, LOOK_NEON = 1, LOOK_WATER = 2 };
+	enum Look { LOOK_CROW = 0, LOOK_NEON = 1, LOOK_WATER = 2, LOOK_DROPLETS = 3, LOOK_FLUID = 4 };
 
 	void spawn(int64_t n, Vector2 screen, int64_t seed);
 	void set_params(double max_speed, double min_speed, double target_force, double cohesion, double alignment,
 			double separation, double view_distance, double avoid_distance, int64_t max_flock_size,
 			bool stay_on_screen, bool random_sampling, bool threaded);
-	void set_look(int64_t look, bool glow_on);
+	void set_look(int64_t look, bool glow_on, double blob_size);
 	void set_targets(const PackedVector2Array &targets);
 	void step(double delta);
 	void refresh_visuals();
@@ -80,6 +80,7 @@ private:
 	bool stay_on_screen = true, random_sampling = false, threaded = true;
 	int look = LOOK_CROW;
 	bool glow_on = true;
+	float blob_size = 16.0f;
 	std::vector<Vector2> targets;
 
 	// boids
@@ -100,6 +101,7 @@ private:
 	std::vector<float> body, glow;
 	std::vector<float> palette; // PALETTE_HUES * PALETTE_CROWD * 3
 
+	bool uses_hue() const { return look == LOOK_NEON || look == LOOK_DROPLETS || look == LOOK_FLUID; }
 	void build_palette();
 	void configure_grid();
 	void move_chunk(int chunk);

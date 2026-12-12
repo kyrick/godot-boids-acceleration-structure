@@ -22,7 +22,7 @@ BoidSim::BoidSim() {
 void BoidSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("spawn", "n", "screen", "seed"), &BoidSim::spawn);
 	ClassDB::bind_method(D_METHOD("set_params", "max_speed", "min_speed", "target_force", "cohesion", "alignment", "separation", "view_distance", "avoid_distance", "max_flock_size", "stay_on_screen", "random_sampling", "threaded"), &BoidSim::set_params);
-	ClassDB::bind_method(D_METHOD("set_look", "look", "glow_on"), &BoidSim::set_look);
+	ClassDB::bind_method(D_METHOD("set_look", "look", "glow_on", "blob_size"), &BoidSim::set_look, DEFVAL(16.0));
 	ClassDB::bind_method(D_METHOD("set_targets", "targets"), &BoidSim::set_targets);
 	ClassDB::bind_method(D_METHOD("step", "delta"), &BoidSim::step);
 	ClassDB::bind_method(D_METHOD("refresh_visuals"), &BoidSim::refresh_visuals);
@@ -87,9 +87,10 @@ void BoidSim::set_params(double p_max_speed, double p_min_speed, double p_target
 	threaded = p_threaded;
 }
 
-void BoidSim::set_look(int64_t p_look, bool p_glow_on) {
+void BoidSim::set_look(int64_t p_look, bool p_glow_on, double p_blob_size) {
 	look = (int)p_look;
 	glow_on = p_glow_on;
+	blob_size = (float)p_blob_size;
 }
 
 void BoidSim::set_targets(const PackedVector2Array &p_targets) {
@@ -350,7 +351,7 @@ void BoidSim::move_chunk(int chunk) {
 
 void BoidSim::steer_chunk(int chunk) {
 	int first = chunk * CHUNK, last = std::min(first + CHUNK, count);
-	const bool neon = look == LOOK_NEON;
+	const bool neon = uses_hue();
 	const float mix_k = 1.0f - std::exp(-COLOUR_MIX_RATE * 2.0f * delta);
 	const bool shuffled = random_sampling;
 
@@ -444,7 +445,7 @@ void BoidSim::step(double p_delta) {
 
 	run(chunks, par && count >= PARALLEL_MOVE_MIN, &BoidSim::move_chunk);
 	bucket();
-	if (look == LOOK_NEON) sum_hues_by_cell();
+	if (uses_hue()) sum_hues_by_cell();
 	run(chunks, par, &BoidSim::steer_chunk);
 
 	vx.swap(nvx);
@@ -483,6 +484,14 @@ void BoidSim::draw_range(int first, int last) {
 		highlight[i] = h;
 
 		float *b = B + (size_t)i * BODY_STRIDE;
+		if (look == LOOK_DROPLETS || look == LOOK_FLUID) {
+			// a blob in the density field: R = density, G/B = the boid's colour direction
+			float blob = blob_size / HALO_TEX;
+			b[0] = blob; b[1] = 0; b[2] = 0; b[3] = x;
+			b[4] = 0; b[5] = blob; b[6] = 0; b[7] = y;
+			b[8] = 1.0f; b[9] = hue_x[i]; b[10] = hue_y[i]; b[11] = 1.0f;
+			continue;
+		}
 		if (look == LOOK_WATER) {
 			// a soft dot that pushes on the wave simulation; Flock.gd draws these into it
 			float wake = WAKE_SIZE / HALO_TEX;

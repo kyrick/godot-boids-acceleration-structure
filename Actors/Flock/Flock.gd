@@ -5,7 +5,7 @@ extends Node2D
 ##
 ## The sliders drive it through the "boids" group (set_cohesion(), ...).
 
-enum Style { CROW, NEON, WATER }
+enum Style { CROW, NEON, WATER, DROPLETS, FLUID }
 
 const AccelStruct = preload("res://Nodes/AccelStruct/AccelStructure.gd")
 const ARROW: Texture2D = preload("res://Actors/Crow/sprites/arrow3.png")
@@ -48,6 +48,22 @@ const WAKE_SIZE := 18.0            # pixels
 const WAKE_AMP := 0.0036            # height each boid adds per wave step
 const WAVE_SIM_SHADER: Shader = preload("res://Actors/Flock/water/wave_sim.gdshader")
 const WATER_SURFACE_SHADER: Shader = preload("res://Actors/Flock/water/water_surface.gdshader")
+
+# DROPLETS and FLUID looks: every boid adds a soft blob to a hidden density field (R = density,
+# G/B = density-weighted colour direction), and liquid_surface.gdshader shades the field as
+# liquid. The same boid colour mixing as Neon runs, so flocks carry a shared, blending colour.
+const LIQUID_SURFACE_SHADER: Shader = preload("res://Actors/Flock/water/liquid_surface.gdshader")
+const LIQUID_BLOB := {Style.DROPLETS: 16.0, Style.FLUID: 46.0}         # blob size in screen pixels
+const LIQUID_FIELD_SCALE := {Style.DROPLETS: 1.0, Style.FLUID: 0.5}    # field resolution vs screen
+const LIQUID_PRESET := {
+	Style.DROPLETS: {"iso": 0.35, "slope": 14.0, "height_rate": 1.0, "gloss": 140.0, "spec_power": 3.0, "tint": 0.6,
+			"absorb": 0.0, "rim": 0.5, "rim_width": 0.22, "refract_amount": 0.05, "foam_at": 8.0, "foam_amount": 0.7,
+			"shadow_amount": 0.6},
+	Style.FLUID: {"iso": 0.25, "slope": 9.0, "height_rate": 0.3, "thick_rate": 0.25, "gloss": 70.0, "spec_power": 1.8,
+			"tint": 0.75, "absorb": 1.4, "rim": 0.25, "rim_width": 0.5, "refract_amount": 0.08, "foam_at": 14.0,
+			"foam_amount": 0.85, "shadow_amount": 0.35,
+			"bg_dark": Color(0.01, 0.04, 0.08), "bg_light": Color(0.03, 0.12, 0.18), "caustic_color": Color(0.08, 0.2, 0.26)},
+}
 
 const BODY_STRIDE := 12  # 2D transform (8 floats) + color (4 floats)
 const SCREEN_AVOID_FORCE := 10.0
@@ -105,6 +121,8 @@ var hue_y := PackedFloat32Array()
 var _cell_hue_x := PackedFloat32Array()  # per grid cell: sum of the boids' colour vectors
 var _cell_hue_y := PackedFloat32Array()
 var _env: WorldEnvironment
+var blob_size := 16.0  # DROPLETS / FLUID: size of each boid's blob in the field, in pixels
+var materials := {}  # name -> ShaderMaterial of the current look, for tools/snap and tuning
 var _water: Node2D  # WATER look: the wave SubViewport and the surface that displays it
 var _water_viewport: SubViewport
 var _water_time := 0.0
@@ -130,6 +148,7 @@ func _build_layers() -> void:
 		if layer != null:
 			layer.get_parent().remove_child(layer)
 			layer.queue_free()
+	materials = {}
 	if _water != null:
 		remove_child(_water)
 		_water.queue_free()
@@ -138,13 +157,13 @@ func _build_layers() -> void:
 	if style == Style.NEON:
 		_glow = _make_layer(_get_halo_texture(), true, true)
 		_body = _make_layer(_get_comet_texture(), true, true)
-	elif style == Style.WATER:
+	elif style == Style.WATER or _is_liquid():
 		_glow = _make_layer(_get_halo_texture(), true, true)  # unused, keeps the two-layer structure
-		_body = _make_layer(_get_halo_texture(), true, true)  # the wakes, drawn into the wave simulation
+		_body = _make_layer(_get_halo_texture(), true, true)  # the wakes / blobs, drawn into a hidden viewport
 	else:
 		_glow = _make_layer(CROW_CIRCLE, false, false)
 		_body = _make_layer(ARROW, true, false)
-	_glow_on = style != Style.WATER
+	_glow_on = style != Style.WATER and not _is_liquid()
 	_glow.visible = _glow_on
 	if style == Style.CROW:
 		_glow.modulate = CROW_GLOW_COLOR
@@ -152,6 +171,9 @@ func _build_layers() -> void:
 	add_child(_glow)
 	if style == Style.WATER:
 		_build_water()
+	elif _is_liquid():
+		blob_size = LIQUID_BLOB[style]
+		_build_liquid()
 	else:
 		add_child(_body)
 
@@ -186,6 +208,7 @@ func _build_water() -> void:
 	surface_material.set_shader_parameter("aspect", screen.x / screen.y)
 	surface.material = surface_material
 
+	materials = {"sim": step_material, "surface": surface_material}
 	_water = Node2D.new()
 	_water.add_child(viewport)
 	_water.add_child(surface)
@@ -193,6 +216,50 @@ func _build_water() -> void:
 	move_child(_water, 0)  # under everything else
 	_water_viewport = viewport
 	_water_time = 0.0
+
+
+func _is_liquid() -> bool:
+	return style == Style.DROPLETS or style == Style.FLUID
+
+
+# Looks where every boid carries a colour that blends with its neighbours'.
+func _uses_hue() -> bool:
+	return style == Style.NEON or _is_liquid()
+
+
+# The density-field viewport (the boids' blobs are drawn into it, fresh every frame) and the
+# surface that shades it as liquid.
+func _build_liquid() -> void:
+	var screen := get_viewport_rect().size
+	var field_scale: float = LIQUID_FIELD_SCALE[style]
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i((screen * field_scale).round())
+	viewport.use_hdr_2d = true  # float, so the sums can go past 1 and the colour channels can be negative
+	viewport.disable_3d = true
+	viewport.transparent_bg = false
+	viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_body.scale = Vector2.ONE * field_scale  # boid positions are in screen pixels
+	viewport.add_child(_body)
+
+	var surface := ColorRect.new()
+	surface.size = screen
+	var surface_material := ShaderMaterial.new()
+	surface_material.shader = LIQUID_SURFACE_SHADER
+	surface_material.set_shader_parameter("field", viewport.get_texture())
+	surface_material.set_shader_parameter("field_texel", Vector2(1.0, 1.0) / Vector2(viewport.size))
+	surface_material.set_shader_parameter("aspect", screen.x / screen.y)
+	var preset: Dictionary = LIQUID_PRESET[style]
+	for key in preset:
+		surface_material.set_shader_parameter(key, preset[key])
+	surface.material = surface_material
+
+	materials = {"surface": surface_material}
+	_water = Node2D.new()
+	_water.add_child(viewport)
+	_water.add_child(surface)
+	add_child(_water)
+	move_child(_water, 0)
 
 
 # Run one wave step per 1/60 s of real time (never more than one per frame).
@@ -303,7 +370,7 @@ func spawn(n: int, values: Dictionary = {}) -> void:
 	targets.clear()
 	if _sim:
 		_push_native_params()
-		_sim.set_look(style, _glow_on)
+		_sim.set_look(style, _glow_on, blob_size)
 		_sim.set_targets(PackedVector2Array())
 		_sim.spawn(n, screen_size, randi())
 		_resize_layers()
@@ -350,7 +417,7 @@ func step(delta: float) -> void:
 		_tick_water(delta)
 	if _sim:
 		_push_native_params()
-		_sim.set_look(style, _glow_on)
+		_sim.set_look(style, _glow_on, blob_size)
 		_sim.step(delta)
 		_publish_visuals()
 		return
@@ -364,7 +431,7 @@ func step(delta: float) -> void:
 	# move everyone and find their grid cells, then bucket them (serial), then steer
 	_run(_move_chunk, chunks, parallel and count >= PARALLEL_MOVE_MIN, "boid movement")
 	accel.bucket()
-	if style == Style.NEON:
+	if _uses_hue():
 		accel.sum_by_cell(hue_x, hue_y, _cell_hue_x, _cell_hue_y)
 	_run(_steer_chunk, chunks, parallel, "boid steering")
 
@@ -416,7 +483,7 @@ func _steer_chunk(chunk: int) -> void:
 	var have_targets := not targets.is_empty()
 	var shuffled := random_sampling
 	var frame := _frame
-	var neon := style == Style.NEON
+	var neon := _uses_hue()  # colour mixing runs for every look that has boid colours
 	var mix := PackedFloat32Array()
 	mix.resize(3)
 	# each boid updates its colour every other frame, at twice the strength
@@ -522,6 +589,7 @@ func grid_size() -> Vector2:
 func _draw_range(first: int, last: int) -> void:
 	var neon := style == Style.NEON
 	var water := style == Style.WATER
+	var liquid := _is_liquid()
 	var palette := _palette
 	var draw_glow := _glow_on
 	var body := _body_buf
@@ -548,6 +616,23 @@ func _draw_range(first: int, last: int) -> void:
 		elif h > 0:
 			h -= 0.01
 		highlight[i] = h
+
+		if liquid:
+			var lb := i * BODY_STRIDE
+			var blob := blob_size / HALO_SIZE
+			body[lb] = blob
+			body[lb + 1] = 0.0
+			body[lb + 2] = 0.0
+			body[lb + 3] = x
+			body[lb + 4] = 0.0
+			body[lb + 5] = blob
+			body[lb + 6] = 0.0
+			body[lb + 7] = y
+			body[lb + 8] = 1.0  # density; the next two add up to the local flock's colour direction
+			body[lb + 9] = hue_x[i]
+			body[lb + 10] = hue_y[i]
+			body[lb + 11] = 1.0
+			continue
 
 		if water:
 			var wb := i * BODY_STRIDE
@@ -649,7 +734,7 @@ func set_style(new_style: int) -> void:
 	_resize_layers()
 	if count > 0:
 		if _sim:
-			_sim.set_look(style, _glow_on)
+			_sim.set_look(style, _glow_on, blob_size)
 			_sim.refresh_visuals()
 		else:
 			_draw_range(0, count)
@@ -657,8 +742,8 @@ func set_style(new_style: int) -> void:
 
 
 func set_glow(on: bool) -> void:
-	if style == Style.WATER:
-		return  # no glow layer in the water look
+	if style == Style.WATER or _is_liquid():
+		return  # no glow layer in these looks
 	_glow_on = on
 	_glow.visible = on
 
