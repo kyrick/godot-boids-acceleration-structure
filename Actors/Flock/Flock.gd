@@ -66,7 +66,8 @@ const LIQUID_PRESET := {
 }
 
 const BODY_STRIDE := 12  # 2D transform (8 floats) + color (4 floats)
-const SCREEN_AVOID_FORCE := 10.0
+const SCREEN_AVOID_FORCE := 10.0  # push at the very edge; it ramps up linearly across WALL_MARGIN
+const WALL_MARGIN := 110.0
 ## Boids per worker-thread task. Small enough to balance crowded and empty areas.
 ## Moving a boid is so cheap that below this many boids, handing it to threads costs more than it saves.
 const PARALLEL_MOVE_MIN := 2000
@@ -501,21 +502,12 @@ func _steer_chunk(chunk: int) -> void:
 		var x := px[i]
 		var y := py[i]
 
+		# a wall push that ramps up over a wide margin, so boids curve away well before the edge
 		var avoid_x := 0.0
 		var avoid_y := 0.0
 		if stay_on_screen:
-			if x - avoid_distance < 0:
-				avoid_x = 1.0
-			elif x + avoid_distance > screen_size.x:
-				avoid_x = -1.0
-			if y - avoid_distance < 0:
-				avoid_y = 1.0
-			elif y + avoid_distance > screen_size.y:
-				avoid_y = -1.0
-			if avoid_x != 0.0 or avoid_y != 0.0:
-				var mag := sqrt(avoid_x * avoid_x + avoid_y * avoid_y)
-				avoid_x = avoid_x / mag * SCREEN_AVOID_FORCE
-				avoid_y = avoid_y / mag * SCREEN_AVOID_FORCE
+			avoid_x = (maxf(WALL_MARGIN - x, 0.0) - maxf(WALL_MARGIN - (screen_size.x - x), 0.0)) / WALL_MARGIN * SCREEN_AVOID_FORCE
+			avoid_y = (maxf(WALL_MARGIN - y, 0.0) - maxf(WALL_MARGIN - (screen_size.y - y), 0.0)) / WALL_MARGIN * SCREEN_AVOID_FORCE
 
 		if shuffled:
 			flock_size[i] = accel.query_shuffled(i, view_distance, avoid_distance, max_flock_size, out, ranges, frame)

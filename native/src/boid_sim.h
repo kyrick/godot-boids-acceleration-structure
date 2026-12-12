@@ -50,7 +50,8 @@ private:
 	static constexpr int PARALLEL_MOVE_MIN = 2000;
 	static constexpr int BODY_STRIDE = 12;
 	static constexpr float MIN_CELL = 16.0f;
-	static constexpr float SCREEN_AVOID_FORCE = 10.0f;
+	static constexpr float SCREEN_AVOID_FORCE = 10.0f; // push at the very edge; ramps up across WALL_MARGIN
+	static constexpr float WALL_MARGIN = 110.0f;
 	static constexpr float ARROW_OFFSET = 1.61354f;
 	static constexpr float ARROW_SCALE = 0.4f;
 	static constexpr float CROW_GLOW_SCALE = 0.15f;

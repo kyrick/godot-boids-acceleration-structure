@@ -360,15 +360,8 @@ void BoidSim::steer_chunk(int chunk) {
 		float x = px[i], y = py[i];
 		float avoid_x = 0, avoid_y = 0;
 		if (stay_on_screen) {
-			if (x - avoid_distance < 0) avoid_x = 1;
-			else if (x + avoid_distance > screen.x) avoid_x = -1;
-			if (y - avoid_distance < 0) avoid_y = 1;
-			else if (y + avoid_distance > screen.y) avoid_y = -1;
-			if (avoid_x != 0 || avoid_y != 0) {
-				float mag = std::sqrt(avoid_x * avoid_x + avoid_y * avoid_y);
-				avoid_x = avoid_x / mag * SCREEN_AVOID_FORCE;
-				avoid_y = avoid_y / mag * SCREEN_AVOID_FORCE;
-			}
+			avoid_x = (std::max(WALL_MARGIN - x, 0.0f) - std::max(WALL_MARGIN - (screen.x - x), 0.0f)) / WALL_MARGIN * SCREEN_AVOID_FORCE;
+			avoid_y = (std::max(WALL_MARGIN - y, 0.0f) - std::max(WALL_MARGIN - (screen.y - y), 0.0f)) / WALL_MARGIN * SCREEN_AVOID_FORCE;
 		}
 
 		Neighbours nb;
