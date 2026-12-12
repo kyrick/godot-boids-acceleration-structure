@@ -48,6 +48,7 @@ var _count_field: LineEdit
 var _look: OptionButton
 var _grid_check: CheckButton
 var _glow_check: CheckButton
+var _random_check: CheckButton
 var _stats: Label
 var _stat_time := 0.0
 var _stat_frames := 0
@@ -112,6 +113,8 @@ func _build() -> void:
 	_build_look_row(box)
 	_grid_check = _toggle(box, "Show grid", "G", func(on): sim.set_grid_visible(on))
 	_glow_check = _toggle(box, "Show view radius / glow", "V", func(on): _flock().set_glow(on))
+	_random_check = _toggle(box, "Random neighbour sampling", "", func(on): _flock().set_random_sampling(on))
+	_random_check.tooltip_text = "When more boids are in view than Max neighbours, look at a varied sample instead of always the same nearest ones."
 
 	for section in SECTIONS:
 		_section(box, section[0])
@@ -253,7 +256,7 @@ func _format(value: float, step: float) -> String:
 
 func _toggle(parent: Container, text: String, key: String, on_toggled: Callable) -> CheckButton:
 	var check := CheckButton.new()
-	check.text = "%s   (%s)" % [text, key]
+	check.text = text if key.is_empty() else "%s   (%s)" % [text, key]
 	check.focus_mode = Control.FOCUS_NONE
 	check.toggled.connect(on_toggled)
 	parent.add_child(check)
@@ -298,6 +301,7 @@ func _process(delta: float) -> void:
 	# keep the controls in step with changes made by keyboard shortcuts or Reset all
 	_grid_check.set_pressed_no_signal(sim.is_grid_visible())
 	_glow_check.set_pressed_no_signal(flock.is_glow_on())
+	_random_check.set_pressed_no_signal(flock.random_sampling)
 	_look.select(flock.style)
 	if not _count_field.has_focus() and not _count_slider.has_focus():
 		_count_slider.set_value_no_signal(sim.starting_boids)

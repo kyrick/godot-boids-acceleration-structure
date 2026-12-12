@@ -64,6 +64,10 @@ var _glow: MultiMeshInstance2D
 var _body_buf := PackedFloat32Array()
 var _glow_buf := PackedFloat32Array()
 var _delta := 0.0
+var _frame := 0
+## Pick a varied sample of the neighbours when there are more than max_flock_size,
+## instead of always the same ones. Off keeps the fixed, nearest-cells-first order.
+var random_sampling := false
 var _glow_on := false  # copy of _glow.visible that worker threads may read
 
 
@@ -154,6 +158,7 @@ func step(delta: float) -> void:
 
 	accel.configure(screen_size, view_distance, px, py, vx, vy)
 	_delta = delta
+	_frame = (_frame + 1) & 0xffff
 	var chunks := ceili(float(count) / CHUNK_SIZE)
 	var parallel := threaded and chunks > 1
 
@@ -208,6 +213,8 @@ func _steer_chunk(chunk: int) -> void:
 	var ranges := PackedInt32Array()
 	ranges.resize(64)
 	var have_targets := not targets.is_empty()
+	var shuffled := random_sampling
+	var frame := _frame
 
 	for i in range(first, last):
 		var x := px[i]
@@ -229,7 +236,10 @@ func _steer_chunk(chunk: int) -> void:
 				avoid_x = avoid_x / mag * SCREEN_AVOID_FORCE
 				avoid_y = avoid_y / mag * SCREEN_AVOID_FORCE
 
-		flock_size[i] = accel.query(i, view_distance, avoid_distance, max_flock_size, out, ranges)
+		if shuffled:
+			flock_size[i] = accel.query_shuffled(i, view_distance, avoid_distance, max_flock_size, out, ranges, frame)
+		else:
+			flock_size[i] = accel.query(i, view_distance, avoid_distance, max_flock_size, out, ranges)
 
 		var acceleration := Vector2(out[2], out[3]) * alignment \
 				+ Vector2(out[0], out[1]) * cohesion \
@@ -360,6 +370,10 @@ func set_style(new_style: int) -> void:
 func set_glow(on: bool) -> void:
 	_glow_on = on
 	_glow.visible = on
+
+
+func set_random_sampling(on: bool) -> void:
+	random_sampling = on
 
 
 func is_glow_on() -> bool:

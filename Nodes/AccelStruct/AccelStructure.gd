@@ -235,3 +235,144 @@ func query(i: int, view_distance: float, avoid_distance: float, max_count: int, 
 		out[4] = 0.0
 		out[5] = 0.0
 	return n
+
+
+## Same as query(), but within each ring the cells, and within each cell the bodies,
+## are visited starting from a pseudo-random point (a hash of i, the ring and `shuffle`,
+## e.g. the frame number) instead of always the same one. It only matters when the
+## cap cuts the search short: then the sample is varied but reproducible, instead of
+## always the same bodies. With no cap hit the result equals query()'s.
+func query_shuffled(i: int, view_distance: float, avoid_distance: float, max_count: int, out: PackedFloat32Array, ranges: PackedInt32Array, shuffle: int) -> int:
+	var px := _px
+	var py := _py
+	var vx := _vx
+	var vy := _vy
+	var items := _items
+	var x := px[i]
+	var y := py[i]
+	var cx := _cell_x[i]
+	var cy := _cell_y[i]
+
+	var start := _cell_start
+	var rows := _rows
+	var reach := ceili(view_distance / cell_size)
+	var view2 := view_distance * view_distance
+	var avoid2 := avoid_distance * avoid_distance
+	var n := 0
+	var align_x := 0.0
+	var align_y := 0.0
+	var center_x := 0.0
+	var center_y := 0.0
+	var avoid_x := 0.0
+	var avoid_y := 0.0
+
+	# Ring r is every cell r steps away (Chebyshev distance), searched nearest ring
+	# first. Each ring's item ranges are listed only once the closer rings turned out
+	# not to fill the neighbour cap, which in a dense flock is almost always ring 0-1.
+	for r in range(0, reach + 1):
+		var nr := 0
+		var c := cx * rows + cy
+		if r == 0:
+			if start[c + 1] > start[c]:
+				ranges[0] = start[c]
+				ranges[1] = start[c + 1]
+				nr = 2
+		else:
+			var x0 := cx - r
+			var x1 := cx + r
+			var y0 := cy - r
+			var y1 := cy + r
+			for gx in range(maxi(x0, 0), mini(x1, _sx) + 1):
+				if y0 >= 0:
+					c = gx * rows + y0
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+				if y1 <= _sy:
+					c = gx * rows + y1
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+			for gy in range(maxi(y0 + 1, 0), mini(y1 - 1, _sy) + 1):
+				if x0 >= 0:
+					c = x0 * rows + gy
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+				if x1 <= _sx:
+					c = x1 * rows + gy
+					if start[c + 1] > start[c]:
+						ranges[nr] = start[c]
+						ranges[nr + 1] = start[c + 1]
+						nr += 2
+
+		var pairs := nr / 2
+		var salt := ((i * 73856093) ^ (shuffle * 19349663) ^ (r * 83492791)) & 0x7fffffff
+		var q := 0
+		while q < pairs and n < max_count:
+			var ri := ((q + salt % maxi(pairs, 1)) % pairs) * 2
+			q += 1
+			var k0 := ranges[ri]
+			var k1 := ranges[ri + 1]
+			var len := k1 - k0
+			var off := (salt >> 3) % len
+			for kk in range(len):
+				var k := k0 + kk + off
+				if k >= k1:
+					k -= len
+				var j := items[k]
+				if j == i:
+					continue
+				var ox := px[j]
+				var oy := py[j]
+				var dx := ox - x
+				var dy := oy - y
+				var d2 := dx * dx + dy * dy
+				if d2 < view2:
+					n += 1
+					align_x += vx[j]
+					align_y += vy[j]
+					center_x += ox
+					center_y += oy
+					if d2 < avoid2:
+						avoid_x -= dx
+						avoid_y -= dy
+					if n == max_count:
+						break
+		if n >= max_count:
+			break
+
+	# unit vectors (zero when there is nothing to point at)
+	var al := align_x * align_x + align_y * align_y
+	if n > 0 and al > 0.0:
+		al = sqrt(al)
+		out[2] = align_x / al
+		out[3] = align_y / al
+	else:
+		out[2] = 0.0
+		out[3] = 0.0
+	var co_x := 0.0
+	var co_y := 0.0
+	if n > 0:
+		co_x = center_x / n - x
+		co_y = center_y / n - y
+	var co := co_x * co_x + co_y * co_y
+	if co > 0.0:
+		co = sqrt(co)
+		out[0] = co_x / co
+		out[1] = co_y / co
+	else:
+		out[0] = 0.0
+		out[1] = 0.0
+	var se := avoid_x * avoid_x + avoid_y * avoid_y
+	if se > 0.0:
+		se = sqrt(se)
+		out[4] = avoid_x / se
+		out[5] = avoid_y / se
+	else:
+		out[4] = 0.0
+		out[5] = 0.0
+	return n

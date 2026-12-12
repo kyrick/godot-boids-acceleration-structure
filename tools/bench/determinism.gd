@@ -1,11 +1,14 @@
 extends Node
+## Add `-- random` to check the random neighbour sampling mode too.
 func _ready():
+	var random := OS.get_cmdline_user_args().has("random")
 	var svp := SubViewport.new(); svp.size = Vector2i(1920, 1080); add_child(svp)
 	var vals := {"cohesion": 2.0, "separation": 3.0, "alignment": 3.0, "target_force": 2.0, "view_distance": 80.0, "avoid_distance": 15.0, "min_speed": 90.0, "max_speed": 100.0, "max_flock_size": 25}
 	var flocks := []
 	for th in [true, false]:
 		var fl = load("res://Actors/Flock/Flock.gd").new()
 		fl.threaded = th
+		fl.random_sampling = random
 		svp.add_child(fl)
 		seed(123)
 		fl.spawn(2000, vals)
@@ -21,5 +24,5 @@ func _ready():
 		if a.flock_size[i] != b.flock_size[i]: fs_diff += 1
 	var moved := 0.0
 	for i in 200: moved += Vector2(a.vx[i], a.vy[i]).length()
-	print("DETERMINISM 2000 boids x 300 frames, threaded vs single-thread: max position diff=%s  max velocity diff=%s  flock_size mismatches=%d  (avg speed of first 200 boids=%.1f, so they really moved)" % [str(max_pos), str(max_vel), fs_diff, moved / 200.0])
+	print("DETERMINISM%s 2000 boids x 300 frames, threaded vs single-thread: max position diff=%s  max velocity diff=%s  flock_size mismatches=%d  (avg speed of first 200 boids=%.1f, so they really moved)" % [" (random sampling)" if random else "", str(max_pos), str(max_vel), fs_diff, moved / 200.0])
 	get_tree().quit()
